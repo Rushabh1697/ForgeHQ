@@ -1,0 +1,397 @@
+"""Loopback API for the offline scheduler and its durable event log."""
+
+import argparse
+import asyncio
+import hashlib
+import json
+import os
+import secrets
+import sqlite3
+from contextlib import asynccontextmanager, closing
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Annotated, Callable, Literal
+
+from fastapi import (
+    APIRouter, Depends, FastAPI, HTTPException, Query, Request, WebSocket,
+    WebSocketDisconnect,
+)
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.staticfiles import StaticFiles
+
+from .engine import Engine, PolicyError, make_json
+
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+Detail = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+Identifier = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]
+Cursor = Annotated[int, Query(ge=0, le=2**63 - 1)]
+Provider = Literal["ChatGPT", "Gemini", "Antigravity", "Codex", "Claude", "Qwen"]
+
+
+class Input(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class ProjectInput(Input):
+    name: Text
+    goal: Detail
+    manager_provider: Provider = "ChatGPT"
+
+
+class EmployeeInput(Input):
+    name: Text
+    provider: Provider
+    role: Text
+    manager: Identifier | None = None
+    capabilities: list[Text] | None = Field(default=None, min_length=1, max_length=12)
+
+
+class TaskInput(Input):
+    title: Text
+    capability: Text
+    preferred: Identifier
+    dependencies: list[Identifier] = Field(default_factory=list, max_length=100)
+    fallbacks: list[Identifier] = Field(default_factory=list, max_length=24)
+    criteria: Detail = "Owner reviews result"
+
+
+class QuotaInput(Input):
+    remaining: int | None = Field(ge=0, le=2**63 - 1)
+
+
+class ResultInput(Input):
+    attempt: Identifier
+    result: str = Field(max_length=20000)
+    outcome: Literal["completed", "failed", "quota_exhausted"] = "completed"
+
+
+class FallbackInput(Input):
+    employee: Identifier
+
+
+class PauseInput(Input):
+    paused: bool
+
+
+EVENT_PAYLOAD_FIELDS = {
+    "project.created": ("manager",),
+    "employee.hired": ("employee", "provider"),
+    "quota.changed": ("group", "remaining"),
+    "quota.exhausted": ("group",),
+    "task.queued": ("preferred", "fallbacks"),
+    "task.started": ("employee",),
+    "task.handoff": ("employee", "previous"),
+    "approval.granted": ("employee",),
+}
+
+
+def event_envelope(row: sqlite3.Row) -> dict:
+    payload = json.loads(row["payload"])
+    fields = EVENT_PAYLOAD_FIELDS.get(row["kind"], ())
+    return {
+        "event_id": f'{row["project"]}:{row["seq"]}',
+        "project_id": row["project"],
+        "sequence": row["seq"],
+        "timestamp_utc": datetime.fromtimestamp(row["at"], timezone.utc).isoformat(),
+        "type": row["kind"],
+        "actor_id": None,
+        "task_id": row["task"],
+        "payload_version": 1,
+        "redacted_payload": {
+            **{key: payload[key] for key in fields if key in payload}, "simulation": True
+        },
+    }
+
+
+def create_app(database: str | Path, token: str) -> FastAPI:
+    if len(token) < 32 or not token.isascii() or not all(c.isalnum() or c in "-_" for c in token):
+        raise ValueError("Use a generated URL-safe local session token (at least 32 characters)")
+    database = Path(database).resolve()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        with closing(Engine(database)) as engine:
+            engine.db.execute("""
+                CREATE TABLE IF NOT EXISTS api_requests (
+                    idempotency_key TEXT PRIMARY KEY,
+                    fingerprint TEXT NOT NULL,
+                    response TEXT NOT NULL
+                )
+            """)
+        yield
+
+    app = FastAPI(title="ForgeHQ Local Simulation", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+    dashboard = Path(__file__).with_name("dashboard")
+    previews = Path(__file__).resolve().parent.parent / "assets" / "previews"
+    app.mount("/dashboard", StaticFiles(directory=dashboard), name="dashboard")
+
+    @app.get("/", include_in_schema=False)
+    def dashboard_page():
+        return FileResponse(dashboard / "index.html")
+
+    @app.get("/office-art/{asset}", include_in_schema=False)
+    def office_art(asset: Literal["office", "chatgpt", "gemini", "antigravity", "codex", "claude", "qwen"]):
+        filename = "desk_employee.png" if asset == "office" else f"char_{asset}_idle.png"
+        path = previews / filename
+        if asset in {"gemini", "claude"} and not path.is_file():
+            path = previews / "char_generic_idle.png"
+        return FileResponse(path, media_type="image/png")
+
+    bearer = HTTPBearer(auto_error=False)
+
+    def authorize(
+        credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    ) -> None:
+        if credentials is None or not secrets.compare_digest(credentials.credentials.encode(), token.encode()):
+            raise HTTPException(401, "Local session required", headers={"WWW-Authenticate": "Bearer"})
+
+    router = APIRouter(dependencies=[Depends(authorize)])
+
+    def require_project(engine: Engine, project_id: str) -> None:
+        try:
+            engine.project(project_id)
+        except PolicyError as exc:
+            raise HTTPException(404, "Project not found") from exc
+
+    def snapshot(engine: Engine, project_id: str) -> dict:
+        state = engine.snapshot(project_id, include_events=False)
+        state["cursor"] = engine.event_cursor(project_id)
+        return state
+
+    def mutate(
+        request: Request,
+        action: Callable[[Engine], dict],
+        *,
+        project_id: str | None = None,
+        body: Input | None = None,
+        status: int = 200,
+    ) -> JSONResponse:
+        key = request.headers.get("Idempotency-Key", "")
+        if not 1 <= len(key) <= 128 or not key.isascii() or not key.isprintable() or key != key.strip():
+            raise HTTPException(400, "Supply an Idempotency-Key of 1 to 128 visible ASCII characters")
+        version = request.headers.get("If-Match")
+        fingerprint = hashlib.sha256(make_json([
+            request.method, request.url.path, version,
+            body.model_dump(mode="json") if body is not None else None,
+        ]).encode()).hexdigest()
+        with closing(Engine(database, initialize=False)) as engine, engine.tx():
+            saved = engine.db.execute(
+                "SELECT fingerprint, response FROM api_requests WHERE idempotency_key=?", (key,)
+            ).fetchone()
+            if saved is not None:
+                if saved["fingerprint"] != fingerprint:
+                    raise HTTPException(409, "Idempotency-Key already used for another request")
+                result = json.loads(saved["response"])
+            else:
+                if project_id is not None:
+                    require_project(engine, project_id)
+                    current = f'"{engine.event_cursor(project_id)}"'
+                    if version is None:
+                        raise HTTPException(428, "Supply the project ETag in If-Match")
+                    if version != current:
+                        raise HTTPException(412, "Project changed", headers={"ETag": current})
+                result = action(engine)
+                changed_project = project_id or result["project_id"]
+                result.update(simulation=True, cursor=engine.event_cursor(changed_project))
+                engine.db.execute(
+                    "INSERT INTO api_requests VALUES(?,?,?)", (key, fingerprint, make_json(result))
+                )
+        return JSONResponse(result, status_code=status, headers={"ETag": f'"{result["cursor"]}"'})
+
+    @app.exception_handler(PolicyError)
+    async def policy_error(_request: Request, error: PolicyError) -> JSONResponse:
+        return JSONResponse({"detail": str(error)}, status_code=409)
+
+    @app.exception_handler(sqlite3.IntegrityError)
+    async def integrity_error(_request: Request, _error: sqlite3.IntegrityError) -> JSONResponse:
+        return JSONResponse({"detail": "Operation conflicts with existing scheduler data"}, status_code=409)
+
+    @router.post("/projects", status_code=201)
+    def create_project(request: Request, body: ProjectInput):
+        def action(engine: Engine) -> dict:
+            project, manager = engine.create_project(**body.model_dump())
+            return {"project_id": project, "manager_id": manager}
+
+        return mutate(request, action, body=body, status=201)
+
+    @router.get("/projects")
+    def list_projects():
+        with closing(Engine(database, initialize=False)) as engine:
+            rows = engine.db.execute("SELECT * FROM projects ORDER BY rowid").fetchall()
+        return {"simulation": True, "projects": [dict(row) for row in rows]}
+
+    @router.get("/projects/{project_id}/state")
+    def project_state(project_id: Identifier):
+        with closing(Engine(database, initialize=False)) as engine:
+            engine.db.execute("BEGIN")
+            require_project(engine, project_id)
+            state = snapshot(engine, project_id)
+        return JSONResponse(state, headers={"ETag": f'"{state["cursor"]}"'})
+
+    @router.post("/projects/{project_id}/employees", status_code=201)
+    def hire(request: Request, project_id: Identifier, body: EmployeeInput):
+        return mutate(
+            request, lambda engine: {"employee_id": engine.hire(project_id, **body.model_dump())},
+            project_id=project_id, body=body, status=201,
+        )
+
+    @router.post("/projects/{project_id}/tasks", status_code=201)
+    def add_task(request: Request, project_id: Identifier, body: TaskInput):
+        return mutate(
+            request, lambda engine: {"task_id": engine.add_task(project_id, **body.model_dump())},
+            project_id=project_id, body=body, status=201,
+        )
+
+    @router.get("/accounts/usage")
+    def usage(project_id: Annotated[Identifier, Query()]):
+        with closing(Engine(database, initialize=False)) as engine:
+            engine.db.execute("BEGIN")
+            require_project(engine, project_id)
+            return {"simulation": True, "quotas": snapshot(engine, project_id)["quotas"]}
+
+    @router.put("/projects/{project_id}/quotas/{group}")
+    def set_quota(request: Request, project_id: Identifier, group: Text, body: QuotaInput):
+        def action(engine: Engine) -> dict:
+            if engine.db.execute(
+                "SELECT 1 FROM employees WHERE project=? AND group_id=?", (project_id, group)
+            ).fetchone() is None:
+                raise HTTPException(404, "Quota group not found in project")
+            engine.set_quota(group, body.remaining)
+            return {"group": group, "remaining": body.remaining}
+
+        return mutate(request, action, project_id=project_id, body=body)
+
+    @router.post("/projects/{project_id}/start")
+    def start(request: Request, project_id: Identifier):
+        def action(engine: Engine) -> dict:
+            engine.recover_expired(project_id)
+            return {"dispatch": engine.dispatch(project_id)}
+
+        return mutate(request, action, project_id=project_id)
+
+    @router.post("/projects/{project_id}/tasks/{task_id}/result")
+    def result(request: Request, project_id: Identifier, task_id: Identifier, body: ResultInput):
+        def action(engine: Engine) -> dict:
+            engine.apply_result(project_id, task_id, **body.model_dump())
+            return {"state": engine.task(project_id, task_id)["state"]}
+
+        return mutate(request, action, project_id=project_id, body=body)
+
+    @router.post("/projects/{project_id}/tasks/{task_id}/accept")
+    def accept(request: Request, project_id: Identifier, task_id: Identifier):
+        def action(engine: Engine) -> dict:
+            engine.accept(project_id, task_id)
+            return {"state": "completed"}
+
+        return mutate(request, action, project_id=project_id)
+
+    @router.post("/projects/{project_id}/tasks/{task_id}/cancel")
+    def cancel(request: Request, project_id: Identifier, task_id: Identifier):
+        def action(engine: Engine) -> dict:
+            engine.cancel(project_id, task_id)
+            return {"state": "cancelled"}
+
+        return mutate(request, action, project_id=project_id)
+
+    @router.post("/projects/{project_id}/tasks/{task_id}/fallback")
+    def fallback(request: Request, project_id: Identifier, task_id: Identifier, body: FallbackInput):
+        def action(engine: Engine) -> dict:
+            engine.approve_fallback(project_id, task_id, body.employee)
+            return {"approved_employee": body.employee}
+
+        return mutate(request, action, project_id=project_id, body=body)
+
+    @router.put("/projects/{project_id}/pause")
+    def pause(request: Request, project_id: Identifier, body: PauseInput):
+        def action(engine: Engine) -> dict:
+            engine.pause(project_id, body.paused)
+            return {"paused": body.paused}
+
+        return mutate(request, action, project_id=project_id, body=body)
+
+    @router.post("/projects/{project_id}/emergency-stop")
+    def emergency_stop(request: Request, project_id: Identifier):
+        def action(engine: Engine) -> dict:
+            engine.emergency_stop(project_id)
+            return {"paused": True}
+
+        return mutate(request, action, project_id=project_id)
+
+    def check_cursor(project_id: str, after: int) -> tuple[bool, int]:
+        with closing(Engine(database, initialize=False)) as engine:
+            engine.db.execute("BEGIN")
+            engine.project(project_id)
+            return engine.has_event_cursor(project_id, after), engine.event_cursor(project_id)
+
+    def event_batch(project_id: str, after: int) -> list[dict]:
+        with closing(Engine(database, initialize=False)) as engine:
+            return [event_envelope(row) for row in engine.events_after(project_id, after)]
+
+    @app.websocket("/events")
+    async def events(websocket: WebSocket, project_id: Annotated[Identifier, Query()], after: Cursor = 0):
+        origin = websocket.headers.get("origin")
+        host = websocket.headers.get("host")
+        offered = websocket.scope["subprotocols"]
+        authorization = websocket.headers.get("authorization", "")
+        scheme, _, supplied = authorization.partition(" ")
+        protocol = None
+        if not authorization and "forgehq.v1" in offered:
+            supplied = next((value[7:] for value in offered if value.startswith("bearer.")), "")
+            scheme, protocol = "bearer", "forgehq.v1"
+        if (
+            (origin is not None and origin != f"http://{host}")
+            or scheme.lower() != "bearer"
+            or not secrets.compare_digest(supplied.encode(), token.encode())
+        ):
+            await websocket.close(code=1008)
+            return
+        try:
+            valid, latest = await asyncio.to_thread(check_cursor, project_id, after)
+        except PolicyError:
+            await websocket.close(code=1008)
+            return
+        await websocket.accept(subprotocol=protocol)
+        try:
+            if not valid:
+                await websocket.send_json({
+                    "type": "stream.resync_required", "project_id": project_id, "cursor": latest
+                })
+                await websocket.close(code=1008)
+                return
+            while True:
+                batch = await asyncio.to_thread(event_batch, project_id, after)
+                for event in batch:
+                    await websocket.send_json(event)
+                    after = event["sequence"]
+                if len(batch) == 100:
+                    continue
+                try:
+                    message = await asyncio.wait_for(websocket.receive(), timeout=0.2)
+                except asyncio.TimeoutError:
+                    continue
+                if message["type"] != "websocket.disconnect":
+                    await websocket.close(code=1008)
+                return
+        except WebSocketDisconnect:
+            return
+
+    app.include_router(router)
+    return app
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--db", type=Path, default=Path("forgehq_api.sqlite3"))
+    parser.add_argument("--port", type=int, default=8000)
+    args = parser.parse_args()
+    try:
+        application = create_app(args.db, os.environ.get("FORGEHQ_SESSION_TOKEN", ""))
+    except ValueError as error:
+        parser.error(str(error))
+    uvicorn.run(application, host="127.0.0.1", port=args.port, proxy_headers=False)

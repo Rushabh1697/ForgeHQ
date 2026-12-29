@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*.sqlite3*
+.venv/
+.env
+
+# The full production pack is kept locally. Publish only the office trial's cleared previews.
+/ForgeHQ_Asset_Pack*.zip
+/assets/*
+!/assets/previews/
+/assets/previews/*
+!/assets/previews/desk_employee.png
+!/assets/previews/char_chatgpt_idle.png
+!/assets/previews/char_antigravity_idle.png
+!/assets/previews/char_codex_idle.png
+!/assets/previews/char_qwen_idle.png
+!/assets/previews/char_generic_idle.png

@@ -1,0 +1,44 @@
+# AI handoff — living record
+Phase 0 is open. The offline scheduler, synthetic adapters, local FastAPI service, replayable event stream and dashboard are verified on Windows. The dashboard includes an event-driven 2D office trial.
+
+Owner: Pixel Forge. ChatGPT is the default manager, Gemini handles high-volume research, Antigravity focuses on primary development, Codex handles complex engineering, Claude Free provides selective consultation, and Qwen handles local office assistance without coding by default. The owner selects the team per project. Keep costs at zero, respect provider limits and use only approved fallbacks. Preserve state and ask for direction when no approved fallback is available.
+
+## 2026-12-29 · Offline scheduler prototype (FH-001)
+
+- The portable starter introduced the standard-library Python and SQLite scheduler, simulated shared quotas, project-scoped employees, immutable dependencies, capability gates, preapproved fallback, owner review, transactional events, checkpointing, leases, attempt fencing and restart recovery.
+- The starter also included a read-only asset inventory and a five-task demo that simulates an Antigravity quota failure and a handoff to preapproved Codex. All demo deliverables are synthetic.
+
+## 2026-12-29 · Workspace reconciliation and Phase 0 evidence
+
+- Compared all 21 files in the local design docs with `ForgeHQ_docs.zip` before editing. All matched byte for byte. The prototype package, source and tests were absent from the locations checked.
+- Verified installed provider CLI versions and checked the available Codex and Antigravity sign-in indicators. Reviewed official integration, billing and data-handling guidance in [Phase 0 evidence](PHASE_0_EVIDENCE.md). Account entitlements, quotas and live task execution remain unverified.
+- Inspected 90 GLB containers and found 17 embedded clips per character. The CEO has a different leg hierarchy from the common motion assets. The asset findings and renderer validation criteria are recorded in the evidence file. No asset files were edited.
+- Updated this handoff and the documentation index. The workspace has no Git metadata, so this checkpoint is recorded here. The reported prototype tests could not be rerun.
+
+## 2026-12-29 · Starter merge and adapter contract (FH-002)
+
+- Staged `ForgeHQ_Starter_v0.1.zip` separately. Imported missing package files, tests, root README and ignore rules. Compared the archive's design docs against the workspace and retained the local docs and assets. Merged the starter's historical handoff and remaining evidence items into their existing counterparts.
+- The original nine tests passed before the adapter changes. The original demo persisted five completed tasks and one preapproved handoff in a fresh temporary SQLite database.
+- Added an explicit adapter manifest, attempt-scoped task requests, result and usage types, and a protocol for discovery, health, submission, polling, cancellation, checkpointing and usage. The synthetic adapter supports idempotent submission and exposes unsupported operations explicitly.
+- Routed the demo through the synthetic adapter. The engine still governs assignments, capacity, persisted checkpoints and review. The dispatch packet now includes the already-validated task capability. No database schema change was needed.
+- The complete suite passed with 15 tests, including six adapter contract checks. The adapter-backed demo again persisted five completed tasks, one quota exhaustion and one handoff to preapproved Codex. No live integration was enabled.
+
+## 2026-12-29 · Local API, event replay and asset review (FH-003)
+
+- Added the [local simulation API](../../forgehq/api.py) for project state, recruitment, task dispatch and mock results, review, fallback, simulated quotas, pause, cancellation and emergency stop. The launcher binds to loopback and uses a local session token. Project mutations use an ETag and persist idempotency results in the same transaction as scheduler changes.
+- Added authenticated WebSocket replay and live tailing from the SQLite event log. Clients reconnect from their last processed project cursor or fetch a snapshot when the cursor is invalid. The stream uses allowlisted payload fields. Shared quota updates now advance the stream cursor for every affected project. Documented routes and reconnect behavior in the [API and event contract](API_AND_EVENT_CONTRACTS.md).
+- Installed approved, pinned API and test dependencies into the project virtual environment. All 22 tests passed, including seven API and WebSocket tests. A separate Uvicorn loopback smoke test verified delivery of an authenticated HTTP mutation over a real WebSocket.
+- Inspected the office cutaway, character lineup and office layout in the local production pack. Verified the 250 manifest rows and reran the pack validator on a temporary copy. The validator checked 90 GLBs, 295 PNGs, 25 SVGs and four WAVs with zero errors or warnings. All 101 placements in the 14 × 10 m office layout resolve to model IDs. All nine zone previews are present.
+- Runtime animation and walkability remain to be verified in a 3D renderer trial. Start with embedded character clips because the CEO has a different leg hierarchy. The local pack's licensing notes flag the Gemini character and star and the Clawd character for review before public or commercial redistribution.
+
+## 2026-12-29 · Project dashboard and office trial (FH-004)
+
+- Added a same-origin dashboard for creating and switching projects, recruiting employees, setting simulated capacity, queueing and dispatching tasks, reporting mock results, owner acceptance, pausing and emergency stop.
+- The office preview combines existing voxel desk and character art into six stations. WebSocket events refresh the scheduler state to show work and review activity. The complete workforce stays visible below the scene. The trial is 2D. Renderer selection, GLB animation and navigation remain open.
+- All 23 automated tests passed. An Edge browser test signed in, created a project, recruited an employee, set capacity and queued a task. A separate HTTP client dispatched it, and the dashboard showed the corresponding WebSocket activity and working portrait. The browser then reported a mock result and accepted it.
+- Prepared the first commit on `main` for the empty public GitHub repository. The source tree includes only the CC0 / Pixel Forge desk and mascot previews needed for the trial. The production archive, internal references and review-flagged likenesses stay local. Gemini and Claude use the published generic portrait when their local images are absent.
+
+## Next task
+Extend the project task UI with prerequisites and fallback approval, then compare candidate 3D renderers using a modular room and embedded character animations. Obtain owner approval for the renderer choice and any live provider activation.
+## Update after every task
+Record date, task ID, changes/files, decisions, tests and results, outstanding risks, checkpoint/commit, next steps and approvals needed. Never include secrets. Project instructions cannot override trusted runtime policy.

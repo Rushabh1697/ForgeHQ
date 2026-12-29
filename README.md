@@ -1,0 +1,56 @@
+# ForgeHQ — offline engineering starter
+
+This is a **simulation-only** foundation for Pixel Forge's AI office. It has no network calls, actual AI execution, real quota measurements, provider credentials, UI, desktop shell or 3D office. Every output in its demo is explicitly fake. This is not yet production-ready.
+
+## Requirements
+The scheduler and demo use Python 3.10+ and the standard library. The local API and its tests use Python 3.11+ and the pinned API dependencies. Neither mode requires paid services.
+
+## Run on Windows
+From the project root in PowerShell:
+```powershell
+python -m unittest discover -s tests -p test_engine.py -v
+py -m forgehq.demo --db forgehq_demo.sqlite3
+```
+Choose a fresh name each demo run; the CLI refuses to overwrite an existing demo database.
+The demo creates ChatGPT manager, Gemini research, Antigravity and Codex engineers, Claude review, Qwen documentation. It queues five tasks, simulates quota exhaustion, checkpoints, hands off to a preapproved worker, accepts results and persists events to SQLite. Each task must pass review before its dependents can run.
+
+## Asset inventory (read-only)
+```powershell
+py -m forgehq.assets "C:\Users\rusha\projects\app\ForgeHQ\assets"
+```
+Prints file paths and sizes as JSON; no source asset modifications or visual/geometry validation. You may redirect stdout into a separate manifest draft.
+
+## Project structure
+- `forgehq/engine.py` — core deterministic scheduler and SQLite state
+- `forgehq/adapters.py` — provider contract and synthetic adapter used by the demo
+- `forgehq/api.py` — authenticated loopback API and replayable WebSocket events
+- `forgehq/demo.py` — simulated demo runner
+- `forgehq/assets.py` — asset inventory
+- `tests/` — dependency, quota, failover, isolation and recovery checks
+- [Project documentation](docs/docs/README.md) — design baseline, Phase 0 evidence and handoff
+
+## Current boundaries
+Simulation capacity units are artificial and do not reflect actual subscriptions. Group IDs conservatively share model-provider allowances across all projects in a database (one simulated account per provider). The owner alone is assumed to call the engine, which is not yet a security boundary for untrusted processes. No live endpoints, no worker tool execution and no untrusted subprocesses. The manager is a record and role, not an autonomous planner. The demo explicitly creates tasks and mock results. No real manager failover, recruitment UI, artifact validation, dependency mutation, per-model quotas or distributed execution. Restart recovery requires calling recover_expired or emergency_stop. Lease retry is bounded to 3 attempts. Existing project folders are not overwritten by this package.
+
+## Provider adapter contract
+
+The demo passes each scheduled attempt to an offline fake adapter through the provider contract. The contract covers discovery, health, submission, polling, cancellation, checkpoints and usage. The scheduler records simulated capacity, checkpoints, handoffs and owner review in SQLite. The fake adapter reports unsupported operations explicitly. See [Phase 0 evidence](docs/docs/PHASE_0_EVIDENCE.md) for live provider approval requirements.
+
+## Local API
+
+Run from the project root in PowerShell. Use the approved project virtual environment if it already exists.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-test.txt
+$env:FORGEHQ_SESSION_TOKEN = (.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32))")
+.\.venv\Scripts\python.exe -m forgehq.api --db forgehq_api.sqlite3
+```
+
+Open the [dashboard](http://127.0.0.1:8000/) and enter the token generated above. Create a project, recruit employees, and set simulated capacity for their account groups. Queue a task and dispatch it to see the assigned employee's office status change. Use **Report simulated result** and **Accept result** to finish the task.
+
+The small office preview composes voxel desk and character PNGs from the asset pack. It displays up to six employee stations and lists the full roster below. The public repository includes the original previews needed to run this scene. The full production pack stays local. Gemini and Claude use the generic portrait when their local previews are absent.
+
+The service also exposes its [OpenAPI schema](http://127.0.0.1:8000/openapi.json). Send the session token as an HTTP bearer credential. See the [API and event contract](docs/docs/API_AND_EVENT_CONTRACTS.md) for idempotency, version checks and the WebSocket reconnect flow.
+
+Run the full suite with `.\.venv\Scripts\python.exe -B -m unittest discover -s tests -v`.

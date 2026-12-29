@@ -1,0 +1,4 @@
+# Decisions and open questions
+Confirmed: configurable manager and employees per project; ChatGPT default manager; Gemini high-volume; Qwen no coding; office simulation; quota-aware replacement/recruitment; free-first and compliance research.
+Proposed: ForgeHQ name, Tauri/Phaser/FastAPI/SQLite, four concurrent workers, three delegation levels, two retries, five review rounds, Gemini deputy, 20% warning, retention periods and professional view. Owner can revise.
+Open: authorized automated ChatGPT manager path; actual Gemini Pro/Antigravity entitlement and quota telemetry; Codex access after Plus expiry; exact Qwen tag; commercial licensing and Indian privacy obligations; laptop resource budget; fallback authorization settings. Until resolved use manual handoff or fake adapters; do not invent capabilities.

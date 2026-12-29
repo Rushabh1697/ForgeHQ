@@ -1,0 +1,6 @@
+# Legal and compliance
+Not legal advice or certification. Phase 0 must confirm current provider contracts, local law and intended personal versus commercial usage. Consumer subscriptions do not imply API rights. Prohibit private endpoint reverse engineering, cookie extraction, CAPTCHA bypass, automated consumer UI access without explicit permission, quota evasion, unauthorized resale and account/key rotation to circumvent limits. Switching to independently authorized providers is permitted by ForgeHQ policy only after checking their rules.
+## Release gates
+Maintain evidence register and disable adapters when authorization is unclear or changes. Review India's DPDP Act and applicable commencement/rules with qualified counsel before processing client personal data. Establish client authorization, retention, deletion and incident response. Review copyright, trademarks, dependency and model licenses; do not ship proprietary game assets. Do not claim provider endorsement. No commercial launch until legal, security and licensing reviews pass.
+## Security reference
+OWASP AI Agent Security Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/AI_Agent_Security_Cheat_Sheet.html (reviewed 2026-12-29). Enforce policy outside models; use bounded execution and independent authorization.

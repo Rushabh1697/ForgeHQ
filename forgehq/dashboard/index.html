@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ForgeHQ · Dashboard</title>
+  <link rel="stylesheet" href="/dashboard/style.css">
+  <script type="module" src="/dashboard/dashboard.mjs"></script>
+</head>
+<body>
+  <aside class="rail">
+    <a class="brand" href="/">Forge<span>HQ</span><small>PIXEL FORGE</small></a>
+    <form id="session-form">
+      <label for="token">Local session token</label>
+      <input id="token" type="password" required autocomplete="off">
+      <button>Connect</button>
+    </form>
+    <section id="workspace-nav" hidden>
+      <label for="project-picker">Projects</label>
+      <select id="project-picker"></select>
+      <form id="project-form">
+        <label>Project name<input name="name" required maxlength="200"></label>
+        <label>Goal<textarea name="goal" required maxlength="4000" rows="3"></textarea></label>
+        <label>Manager<select name="manager_provider">
+          <option>ChatGPT</option><option>Gemini</option><option>Antigravity</option><option>Codex</option>
+        </select></label>
+        <button>Create project</button>
+      </form>
+      <button id="disconnect" class="secondary" type="button">Disconnect</button>
+    </section>
+  </aside>
+  <main>
+    <header class="page-header">
+      <div><p class="eyebrow">WORKSPACE / SIMULATION</p><h1 id="project-title">Dashboard</h1><p id="project-goal">Connect to your local ForgeHQ session.</p></div>
+      <span id="connection" class="pill" role="status">Disconnected</span>
+    </header>
+    <p id="notice" role="status"></p>
+    <div id="project-content" hidden>
+      <div class="toolbar">
+        <button id="dispatch" type="button">Dispatch next task</button>
+        <button id="pause" class="secondary" type="button">Pause</button>
+        <button id="stop" class="danger" type="button">Emergency stop</button>
+      </div>
+      <div class="overview">
+        <section class="panel">
+          <div class="panel-head"><h2>Office</h2><span class="muted">Event-driven simulation</span></div>
+          <div class="office" aria-label="Office preview">
+            <div class="office-floor" aria-hidden="true"></div>
+            <div id="scene-actors" aria-label="Simulated office activity"></div>
+          </div>
+          <ul id="office-workers" class="workers" aria-label="Office employees"></ul>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><h2>Activity</h2></div>
+          <ol id="activity" aria-live="polite"></ol>
+        </section>
+      </div>
+      <section class="panel">
+        <div class="panel-head"><h2>Workforce</h2></div>
+        <div class="table-wrap"><table><thead><tr><th>Employee</th><th>Role</th><th>Status</th><th>Capacity</th></tr></thead><tbody id="workforce"></tbody></table></div>
+        <details>
+          <summary>Recruit employee</summary>
+          <form id="employee-form" class="inline-form">
+            <label>Name<input name="name" required maxlength="200"></label>
+            <label>Provider<select name="provider"><option>ChatGPT</option><option>Gemini</option><option>Antigravity</option><option>Codex</option><option>Claude</option><option>Qwen</option></select></label>
+            <label>Role<input name="role" required maxlength="200"></label>
+            <button>Recruit</button>
+          </form>
+        </details>
+        <details>
+          <summary>Set simulated capacity</summary>
+          <form id="quota-form" class="inline-form">
+            <label>Group<select name="group" id="quota-group" required></select></label>
+            <label>Units<input name="remaining" type="number" min="0" max="9007199254740991" placeholder="Unknown"></label>
+            <button>Save capacity</button>
+          </form>
+        </details>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Tasks</h2></div>
+        <ul id="tasks" class="tasks"></ul>
+        <details>
+          <summary>Queue task</summary>
+          <form id="task-form" class="inline-form">
+            <label>Task<input name="title" required maxlength="200"></label>
+            <label>Employee<select name="preferred" id="task-employee" required></select></label>
+            <label>Capability<select name="capability" id="task-capability" required></select></label>
+            <button>Queue task</button>
+          </form>
+        </details>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
