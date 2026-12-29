@@ -401,4 +401,6 @@ byId("dispatch").addEventListener("click", () => change("/start", "POST"));
 byId("pause").addEventListener("click", () => change("/pause", "PUT", { paused: !view.state.project.paused }));
 byId("stop").addEventListener("click", () => change("/emergency-stop", "POST"));
 
-if (view.token) perform(() => connectSession(view.token));
+const launchToken = new URLSearchParams(location.hash.slice(1)).get("session");
+if (launchToken !== null) history.replaceState(history.state, "", location.pathname + location.search);
+if (launchToken || view.token) perform(() => connectSession(launchToken || view.token));

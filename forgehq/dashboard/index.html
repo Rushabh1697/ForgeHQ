@@ -11,6 +11,11 @@
   <script type="module" src="/dashboard/dashboard.mjs"></script>
 </head>
 <body>
+  <section id="file-help" hidden style="margin:2rem;font:1rem/1.5 system-ui,sans-serif">
+    <h1>Open ForgeHQ from its local server</h1>
+    <p>Run <strong>Start ForgeHQ.cmd</strong> from the ForgeHQ project folder, then open
+      <a href="http://127.0.0.1:8000/">the local dashboard</a> in Opera.</p>
+  </section>
   <aside class="rail">
     <a class="brand" href="/">Forge<span>HQ</span><small>PIXEL FORGE</small></a>
     <form id="session-form">
@@ -102,5 +107,12 @@
       </section>
     </div>
   </main>
+  <script>
+    if (location.protocol === "file:") {
+      document.querySelector(".rail").hidden = true;
+      document.querySelector("main").hidden = true;
+      document.getElementById("file-help").hidden = false;
+    }
+  </script>
 </body>
 </html>

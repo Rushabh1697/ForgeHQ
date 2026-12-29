@@ -7,6 +7,8 @@ import json
 import os
 import secrets
 import sqlite3
+import threading
+import webbrowser
 from contextlib import asynccontextmanager, closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -404,9 +406,32 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=Path("forgehq_api.sqlite3"))
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--open", action="store_true", help="Open a local dashboard session in the default browser")
     args = parser.parse_args()
+    token = os.environ.get("FORGEHQ_SESSION_TOKEN", "")
+    if args.open and not token:
+        token = secrets.token_urlsafe(32)
     try:
-        application = create_app(args.db, os.environ.get("FORGEHQ_SESSION_TOKEN", ""))
+        application = create_app(args.db, token)
     except ValueError as error:
         parser.error(str(error))
-    uvicorn.run(application, host="127.0.0.1", port=args.port, proxy_headers=False)
+    server = uvicorn.Server(
+        uvicorn.Config(application, host="127.0.0.1", port=args.port, proxy_headers=False)
+    )
+    finished = threading.Event()
+    if args.open:
+        url = f"http://127.0.0.1:{args.port}/"
+
+        def open_when_ready():
+            while not finished.wait(0.05):
+                if server.started:
+                    print(f"ForgeHQ is ready at {url}", flush=True)
+                    if not webbrowser.open(f"{url}#session={token}"):
+                        print("Could not open the browser. Restart without --open using your session token.", flush=True)
+                    return
+
+        threading.Thread(target=open_when_ready, daemon=True).start()
+    try:
+        server.run()
+    finally:
+        finished.set()
