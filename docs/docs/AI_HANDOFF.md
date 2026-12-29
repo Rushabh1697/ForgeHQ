@@ -1,5 +1,5 @@
 # AI handoff — living record
-Phase 0 is open. The offline scheduler, synthetic adapters, local FastAPI service, replayable event stream and dashboard are verified on Windows. The dashboard includes an event-driven 2D office trial.
+Phase 0 is open. The offline scheduler, synthetic adapters, local FastAPI service, replayable event stream and dashboard are verified on Windows. The dashboard includes a 2D office preview and an opt-in 3D trial driven by simulated scheduler events.
 
 Owner: Pixel Forge. ChatGPT is the default manager, Gemini handles high-volume research, Antigravity focuses on primary development, Codex handles complex engineering, Claude Free provides selective consultation, and Qwen handles local office assistance without coding by default. The owner selects the team per project. Keep costs at zero, respect provider limits and use only approved fallbacks. Preserve state and ask for direction when no approved fallback is available.
 
@@ -38,7 +38,13 @@ Owner: Pixel Forge. ChatGPT is the default manager, Gemini handles high-volume r
 - All 23 automated tests passed. An Edge browser test signed in, created a project, recruited an employee, set capacity and queued a task. A separate HTTP client dispatched it, and the dashboard showed the corresponding WebSocket activity and working portrait. The browser then reported a mock result and accepted it.
 - Prepared the first commit on `main` for the empty public GitHub repository. The source tree includes only the CC0 / Pixel Forge desk and mascot previews needed for the trial. The production archive, internal references and review-flagged likenesses stay local. Gemini and Claude use the published generic portrait when their local images are absent.
 
+## 2026-12-29 · Task controls and GLB office trial (FH-005)
+
+- Added prerequisite selection to task creation and displayed prerequisite titles and approved fallback employees on each task. A task's fallback menu lists eligible project employees with the required capability. The scheduler continues to enforce acceptance, capability and quota rules.
+- Added an opt-in Three.js 0.183.2 trial using the original wood floor, employee desk and generic mascot GLBs. The generic mascot represents the selected worker. Snapshot refreshes after WebSocket events drive the embedded idle, typing, reading and resting clips. The dashboard still starts in 2D. The original production pack remains local, with three cleared GLBs included in the repository.
+- Ran all 23 automated tests and checked both JavaScript modules. In headless Edge with WebGL, verified the prerequisite gate during owner review, fallback approval through the dashboard, and dispatch to approved Codex with zero simulated capacity for the preferred Antigravity worker. The independent client's dispatch and mock result drove the selected employee's idle, typing and reading clips via the WebSocket stream.
+
 ## Next task
-Extend the project task UI with prerequisites and fallback approval, then compare candidate 3D renderers using a modular room and embedded character animations. Obtain owner approval for the renderer choice and any live provider activation.
+Trial the production room layout and multiple independently animated workers, then review camera framing and walkability with the owner before selecting a production renderer. Live provider activation remains subject to Phase 0 approval.
 ## Update after every task
 Record date, task ID, changes/files, decisions, tests and results, outstanding risks, checkpoint/commit, next steps and approvals needed. Never include secrets. Project instructions cannot override trusted runtime policy.

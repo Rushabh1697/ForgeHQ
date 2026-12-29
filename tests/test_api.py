@@ -200,3 +200,8 @@ class ApiTest(unittest.TestCase):
             art = self.client.get("/office-art/" + asset)
             self.assertEqual(art.status_code, 200)
             self.assertTrue(art.content.startswith(b"\x89PNG\r\n\x1a\n"))
+        for model in ("desk", "floor", "employee"):
+            asset = self.client.get("/office-model/" + model)
+            self.assertEqual(asset.status_code, 200)
+            self.assertEqual(asset.headers["content-type"], "model/gltf-binary")
+            self.assertTrue(asset.content.startswith(b"glTF\x02\x00\x00\x00"))

@@ -3,10 +3,22 @@ __pycache__/
 *.sqlite3*
 .venv/
 .env
+/node_modules/
 
 # The full production pack is kept locally. Publish only the office trial's cleared previews.
 /ForgeHQ_Asset_Pack*.zip
 /assets/*
+!/assets/characters/
+/assets/characters/*
+!/assets/characters/generic/
+/assets/characters/generic/*
+!/assets/characters/generic/char_generic.glb
+!/assets/flooring/
+/assets/flooring/*
+!/assets/flooring/floor_wood.glb
+!/assets/furniture/
+/assets/furniture/*
+!/assets/furniture/desk_employee.glb
 !/assets/previews/
 /assets/previews/*
 !/assets/previews/desk_employee.png

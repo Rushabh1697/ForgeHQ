@@ -1,0 +1,7 @@
+{
+  "name": "forgehq-office-trial",
+  "private": true,
+  "dependencies": {
+    "three": "0.183.2"
+  }
+}

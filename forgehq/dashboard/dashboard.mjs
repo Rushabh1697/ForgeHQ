@@ -3,6 +3,7 @@ const view = {
   token: sessionStorage.getItem("forgehq-session") || "",
   project: "", generation: 0, etag: "", state: null, cursor: 0,
   socket: null, reconnect: null, refreshTimer: null, busy: false,
+  office: null, officeVisible: false,
 };
 
 const notice = (text) => { byId("notice").textContent = text; };
@@ -54,6 +55,44 @@ function taskButton(label, path, data) {
   button.type = "button";
   button.addEventListener("click", () => change(path, "POST", data));
   return button;
+}
+
+function renderPrerequisites(tasks) {
+  const container = byId("task-prerequisites");
+  const checked = new Set(Array.from(container.querySelectorAll(":checked"), (input) => input.value));
+  container.replaceChildren();
+  for (const task of tasks.filter(({ state }) => !["cancelled", "failed"].includes(state))) {
+    const label = element("label");
+    const checkbox = element("input");
+    checkbox.type = "checkbox";
+    checkbox.name = "dependencies";
+    checkbox.value = task.id;
+    checkbox.checked = checked.has(task.id);
+    label.append(checkbox, element("span", task.title + " · " + task.state.replaceAll("_", " ")));
+    container.append(label);
+  }
+  if (!container.children.length) container.append(element("p", "No eligible prerequisites.", "muted"));
+}
+
+function fallbackForm(task, taskPath, employees, fallbackIds) {
+  if (!["queued", "checkpointed", "awaiting_approval"].includes(task.state)) return null;
+  const eligible = employees.filter((employee) => employee.id !== task.preferred
+    && !fallbackIds.includes(employee.id)
+    && JSON.parse(employee.capabilities).includes(task.capability));
+  if (!eligible.length) return null;
+  const form = element("form", undefined, "fallback-form");
+  const label = element("label", "Fallback for " + task.title);
+  const select = element("select");
+  select.name = "employee";
+  select.required = true;
+  select.append(new Option("Select an employee", ""), ...eligible.map((employee) => new Option(employee.name, employee.id)));
+  label.append(select);
+  form.append(label, element("button", "Approve fallback", "secondary"));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    change(taskPath + "/fallback", "POST", formData(form));
+  });
+  return form;
 }
 
 function render(state) {
@@ -108,14 +147,35 @@ function render(state) {
   }
   selectOptions("quota-group", [...new Set(employees.map((employee) => employee.group_id))].map((group) => [group, group]));
   selectOptions("task-employee", employees.map((employee) => [employee.id, employee.name]));
+  selectOptions("office-employee", employees.map((employee) => [employee.id, employee.name]));
+  updateOffice();
   updateCapabilities();
+  renderPrerequisites(tasks);
   const list = byId("tasks");
+  const taskTitles = new Map(tasks.map((task) => [task.id, task.title]));
+  const employeeNames = new Map(employees.map((employee) => [employee.id, employee.name]));
+  const fallbackSelections = new Map(Array.from(list.querySelectorAll(".fallback-form"), (form) => [
+    form.closest("li").dataset.taskId, form.elements.employee.value,
+  ]));
   list.replaceChildren();
   if (tasks.length === 0) list.append(element("li", "No tasks queued."));
   for (const task of tasks) {
     const item = element("li");
+    item.dataset.taskId = task.id;
     const taskPath = "/tasks/" + task.id;
     item.append(element("strong", task.title), element("span", " · " + task.state.replaceAll("_", " "), "muted"));
+    const dependencies = JSON.parse(task.dependencies);
+    const fallbacks = JSON.parse(task.fallbacks);
+    if (dependencies.length) item.append(element("div", "Requires: " + dependencies.map((id) => taskTitles.get(id) ?? id).join(", "), "task-meta"));
+    if (fallbacks.length) item.append(element("div", "Approved fallback: " + fallbacks.map((id) => employeeNames.get(id) ?? id).join(", "), "task-meta"));
+    const approval = fallbackForm(task, taskPath, employees, fallbacks);
+    if (approval) {
+      const previous = fallbackSelections.get(task.id);
+      if (Array.from(approval.elements.employee.options).some((option) => option.value === previous)) {
+        approval.elements.employee.value = previous;
+      }
+      item.append(approval);
+    }
     if (task.result) item.append(element("span", task.result, "task-result"));
     if (task.state === "running") {
       item.append(taskButton("Report simulated result", taskPath + "/result", {
@@ -125,6 +185,49 @@ function render(state) {
     if (task.state === "reviewing") item.append(taskButton("Accept result", taskPath + "/accept"));
     if (!["completed", "cancelled", "failed"].includes(task.state)) item.append(taskButton("Cancel task", taskPath + "/cancel"));
     list.append(item);
+  }
+}
+
+function updateOffice() {
+  if (!view.officeVisible || !view.state || !view.office) return;
+  const employee = view.state.employees.find(({ id }) => id === byId("office-employee").value);
+  if (!employee) return;
+  const quota = view.state.quotas.find(({ group_id }) => group_id === employee.group_id);
+  const [status, label] = employeeStatus(employee, view.state.tasks, quota);
+  byId("office-status").textContent = employee.name + " · " + label;
+  view.office.update(status);
+}
+
+function setOfficeVisible(visible) {
+  view.officeVisible = visible;
+  byId("office-3d").hidden = !visible;
+  byId("office-2d").hidden = visible;
+  byId("office-toggle").textContent = visible ? "Return to 2D office" : "Try 3D office";
+  byId("office-toggle").setAttribute("aria-pressed", String(visible));
+  updateOffice();
+  view.office?.setVisible(visible);
+}
+
+async function toggleOffice() {
+  if (view.officeVisible) {
+    setOfficeVisible(false);
+    return;
+  }
+  const button = byId("office-toggle");
+  const generation = view.generation;
+  button.disabled = true;
+  notice("");
+  try {
+    if (!view.office) {
+      const { createOffice } = await import("./office-3d.mjs");
+      view.office = await createOffice(byId("office-canvas"));
+    }
+    if (generation === view.generation) setOfficeVisible(true);
+  } catch {
+    setOfficeVisible(false);
+    notice("3D office unavailable. Check that Three.js is installed locally and WebGL 2 is available.");
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -143,6 +246,7 @@ async function refresh(generation = view.generation) {
 }
 
 function closeProject() {
+  setOfficeVisible(false);
   view.generation += 1;
   clearTimeout(view.reconnect);
   clearTimeout(view.refreshTimer);
@@ -284,9 +388,14 @@ byId("quota-form").addEventListener("submit", (event) => {
   change("/quotas/" + group, "PUT", { remaining: remaining === "" ? null : Number(remaining) }, event.currentTarget);
 });
 byId("task-employee").addEventListener("change", updateCapabilities);
+byId("office-employee").addEventListener("change", updateOffice);
+byId("office-toggle").addEventListener("click", toggleOffice);
 byId("task-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  change("/tasks", "POST", formData(event.currentTarget), event.currentTarget);
+  const form = event.currentTarget;
+  const { title, preferred, capability } = formData(form);
+  const dependencies = new FormData(form).getAll("dependencies");
+  change("/tasks", "POST", { title, preferred, capability, dependencies }, form);
 });
 byId("dispatch").addEventListener("click", () => change("/start", "POST"));
 byId("pause").addEventListener("click", () => change("/pause", "PUT", { paused: !view.state.project.paused }));

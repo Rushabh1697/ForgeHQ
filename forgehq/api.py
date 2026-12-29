@@ -126,8 +126,14 @@ def create_app(database: str | Path, token: str) -> FastAPI:
     app = FastAPI(title="ForgeHQ Local Simulation", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
     dashboard = Path(__file__).with_name("dashboard")
-    previews = Path(__file__).resolve().parent.parent / "assets" / "previews"
+    root = Path(__file__).resolve().parent.parent
+    assets = root / "assets"
+    previews = assets / "previews"
     app.mount("/dashboard", StaticFiles(directory=dashboard), name="dashboard")
+    three = root / "node_modules" / "three"
+    if (three / "build").is_dir() and (three / "examples/jsm").is_dir():
+        app.mount("/office-three/build", StaticFiles(directory=three / "build"), name="three-build")
+        app.mount("/office-three/addons", StaticFiles(directory=three / "examples/jsm"), name="three-addons")
 
     @app.get("/", include_in_schema=False)
     def dashboard_page():
@@ -140,6 +146,15 @@ def create_app(database: str | Path, token: str) -> FastAPI:
         if asset in {"gemini", "claude"} and not path.is_file():
             path = previews / "char_generic_idle.png"
         return FileResponse(path, media_type="image/png")
+
+    @app.get("/office-model/{model}", include_in_schema=False)
+    def office_model(model: Literal["floor", "desk", "employee"]):
+        files = {
+            "floor": "flooring/floor_wood.glb",
+            "desk": "furniture/desk_employee.glb",
+            "employee": "characters/generic/char_generic.glb",
+        }
+        return FileResponse(assets / files[model], media_type="model/gltf-binary")
 
     bearer = HTTPBearer(auto_error=False)
 

@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ForgeHQ · Dashboard</title>
   <link rel="stylesheet" href="/dashboard/style.css">
+  <script type="importmap">
+    {"imports":{"three":"/office-three/build/three.module.js","three/addons/":"/office-three/addons/"}}
+  </script>
   <script type="module" src="/dashboard/dashboard.mjs"></script>
 </head>
 <body>
@@ -43,10 +46,17 @@
       </div>
       <div class="overview">
         <section class="panel">
-          <div class="panel-head"><h2>Office</h2><span class="muted">Event-driven simulation</span></div>
-          <div class="office" aria-label="Office preview">
+          <div class="panel-head"><h2>Office</h2><button id="office-toggle" class="secondary" type="button" aria-pressed="false">Try 3D office</button></div>
+          <div id="office-2d" class="office" aria-label="Office preview">
             <div class="office-floor" aria-hidden="true"></div>
             <div id="scene-actors" aria-label="Simulated office activity"></div>
+          </div>
+          <div id="office-3d" hidden>
+            <div id="office-canvas"></div>
+            <div class="office-controls">
+              <label>Employee in 3D view<select id="office-employee"></select></label>
+              <p id="office-status" class="muted" role="status"></p>
+            </div>
           </div>
           <ul id="office-workers" class="workers" aria-label="Office employees"></ul>
         </section>
@@ -86,6 +96,7 @@
             <label>Employee<select name="preferred" id="task-employee" required></select></label>
             <label>Capability<select name="capability" id="task-capability" required></select></label>
             <button>Queue task</button>
+            <fieldset class="prerequisites"><legend>Prerequisites</legend><div id="task-prerequisites"></div></fieldset>
           </form>
         </details>
       </section>

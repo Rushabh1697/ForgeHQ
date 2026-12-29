@@ -47,9 +47,13 @@ $env:FORGEHQ_SESSION_TOKEN = (.\.venv\Scripts\python.exe -c "import secrets; pri
 .\.venv\Scripts\python.exe -m forgehq.api --db forgehq_api.sqlite3
 ```
 
-Open the [dashboard](http://127.0.0.1:8000/) and enter the token generated above. Create a project, recruit employees, and set simulated capacity for their account groups. Queue a task and dispatch it to see the assigned employee's office status change. Use **Report simulated result** and **Accept result** to finish the task.
+Open the [dashboard](http://127.0.0.1:8000/) and enter the token generated above. Create a project, recruit employees, and set simulated capacity for their account groups. When queuing a task, select any earlier tasks that must be accepted first. Use **Approve fallback** to authorize an eligible employee for a task. Dispatch work to see the assigned employee's office status change. Use **Report simulated result** and **Accept result** to finish the task.
 
 The small office preview composes voxel desk and character PNGs from the asset pack. It displays up to six employee stations and lists the full roster below. The public repository includes the original previews needed to run this scene. The full production pack stays local. Gemini and Claude use the generic portrait when their local previews are absent.
+
+### Optional 3D office trial
+
+With Node.js and npm available, install the pinned renderer with `npm ci --ignore-scripts`, then start or restart the local API. Open a project and select **Try 3D office** in a WebGL 2 browser. The 3D view uses the published floor, desk, and generic employee GLBs. Select a worker to see that employee's simulated status drive the model's embedded animations. Three.js, models, and events are served from the local app.
 
 The service also exposes its [OpenAPI schema](http://127.0.0.1:8000/openapi.json). Send the session token as an HTTP bearer credential. See the [API and event contract](docs/docs/API_AND_EVENT_CONTRACTS.md) for idempotency, version checks and the WebSocket reconnect flow.
 
