@@ -38,6 +38,8 @@ The demo passes each scheduled attempt to an offline fake adapter through the pr
 
 ## Local API
 
+After setup on Windows, double-click **Start ForgeHQ.cmd** in the project folder. Keep the terminal open while using the dashboard. The launcher starts the server and opens an authenticated session in your default browser. Opening the HTML file directly displays launch guidance.
+
 Run from the project root in PowerShell. Use the approved project virtual environment if it already exists.
 
 ```powershell
@@ -49,12 +51,16 @@ $env:FORGEHQ_SESSION_TOKEN = (.\.venv\Scripts\python.exe -c "import secrets; pri
 
 Open the [dashboard](http://127.0.0.1:8000/) and enter the token generated above. Create a project, recruit employees, and set simulated capacity for their account groups. When queuing a task, select any earlier tasks that must be accepted first. Use **Approve fallback** to authorize an eligible employee for a task. Dispatch work to see the assigned employee's office status change. Use **Report simulated result** and **Accept result** to finish the task.
 
-The small office preview composes voxel desk and character PNGs from the asset pack. It displays up to six employee stations and lists the full roster below. The public repository includes the original previews needed to run this scene. The full production pack stays local. Gemini and Claude use the generic portrait when their local previews are absent.
+### 3D office
 
-### Optional 3D office trial
+With Node.js and npm available, install the pinned renderer with `npm ci --ignore-scripts`, then start or restart the local API. Each project opens directly in 3D in a WebGL 2 browser. Three.js, models, and events are served locally.
 
-With Node.js and npm available, install the pinned renderer with `npm ci --ignore-scripts`, then start or restart the local API. Open a project and select **Try 3D office** in a WebGL 2 browser. The 3D view uses the published floor, desk, and generic employee GLBs. Select a worker to see that employee's simulated status drive the model's embedded animations. Three.js, models, and events are served from the local app.
+The default 3D view loads the nine-zone office and animates up to seven employees independently. Choose **Whole office** or follow an employee with the camera. **Show corridors** highlights the main aisles. The blue threshold marks the entrance by reception.
+
+New hires walk in from reception. Workers take results to review and return to their desks after acceptance. Off-duty employees leave through the entrance and return when capacity is restored. Movement follows simulated scheduler state. Pausing freezes movement, and reduced motion places workers directly at their destinations.
+
+The runtime layout is in `forgehq/office-layout.json`. The repository includes the floor, furniture and character models required by the scene. Gemini and Claude use the generic mascot when their local models are absent. The production pack and internal reference images stay local.
 
 The service also exposes its [OpenAPI schema](http://127.0.0.1:8000/openapi.json). Send the session token as an HTTP bearer credential. See the [API and event contract](docs/docs/API_AND_EVENT_CONTRACTS.md) for idempotency, version checks and the WebSocket reconnect flow.
 
-Run the full suite with `.\.venv\Scripts\python.exe -B -m unittest discover -s tests -v`.
+Run the Python suite with `.\.venv\Scripts\python.exe -B -m unittest discover -s tests -v`. After installing Three.js, run `node --test tests/navigation.test.mjs` to check route connectivity and clearance against the GLB models.

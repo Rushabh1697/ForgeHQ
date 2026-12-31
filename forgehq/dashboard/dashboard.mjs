@@ -3,14 +3,13 @@ const view = {
   token: sessionStorage.getItem("forgehq-session") || "",
   project: "", generation: 0, etag: "", state: null, cursor: 0,
   socket: null, reconnect: null, refreshTimer: null, busy: false,
-  office: null, officeVisible: false,
+  office: null, officeLoading: null,
 };
 
 const notice = (text) => { byId("notice").textContent = text; };
 const connection = (text) => { byId("connection").textContent = text; };
 const projectPath = () => "/projects/" + view.project;
 const formData = (form) => Object.fromEntries(new FormData(form));
-const officeStations = [[59, 24], [71, 37], [44, 35], [58, 50], [30, 49], [44, 63]];
 
 async function request(path, { method = "GET", data, scoped = false } = {}) {
   const headers = { Authorization: "Bearer " + view.token };
@@ -103,19 +102,9 @@ function render(state) {
   byId("dispatch").disabled = Boolean(project.paused);
   const table = byId("workforce");
   const office = byId("office-workers");
-  const scene = byId("scene-actors");
   table.replaceChildren();
   office.replaceChildren();
-  scene.replaceChildren();
-  for (const [x, y] of officeStations) {
-    const desk = element("img", undefined, "scene-desk");
-    desk.src = "/office-art/office";
-    desk.alt = "";
-    desk.style.setProperty("--x", x + "%");
-    desk.style.setProperty("--y", y + "%");
-    scene.append(desk);
-  }
-  for (const [index, employee] of employees.entries()) {
+  for (const employee of employees) {
     const quota = quotas.find((record) => record.group_id === employee.group_id);
     const [stateKey, status] = employeeStatus(employee, tasks, quota);
     const row = element("tr");
@@ -132,22 +121,9 @@ function render(state) {
     info.append(element("small", status));
     worker.append(portrait, info);
     office.append(worker);
-    const station = officeStations[index];
-    if (station) {
-      const actor = element("div", undefined, "scene-actor");
-      actor.dataset.state = stateKey;
-      actor.title = employee.name + " · " + status;
-      actor.setAttribute("role", "img");
-      actor.setAttribute("aria-label", actor.title);
-      actor.style.setProperty("--x", station[0] + "%");
-      actor.style.setProperty("--y", station[1] + "%");
-      actor.append(portrait.cloneNode());
-      scene.append(actor);
-    }
   }
   selectOptions("quota-group", [...new Set(employees.map((employee) => employee.group_id))].map((group) => [group, group]));
   selectOptions("task-employee", employees.map((employee) => [employee.id, employee.name]));
-  selectOptions("office-employee", employees.map((employee) => [employee.id, employee.name]));
   updateOffice();
   updateCapabilities();
   renderPrerequisites(tasks);
@@ -189,45 +165,44 @@ function render(state) {
 }
 
 function updateOffice() {
-  if (!view.officeVisible || !view.state || !view.office) return;
-  const employee = view.state.employees.find(({ id }) => id === byId("office-employee").value);
-  if (!employee) return;
-  const quota = view.state.quotas.find(({ group_id }) => group_id === employee.group_id);
-  const [status, label] = employeeStatus(employee, view.state.tasks, quota);
-  byId("office-status").textContent = employee.name + " · " + label;
-  view.office.update(status);
+  if (!view.state || !view.office) return;
+  const { employees, tasks, quotas } = view.state;
+  const workers = employees.map((employee) => {
+    const quota = quotas.find(({ group_id }) => group_id === employee.group_id);
+    const [status, label] = employeeStatus(employee, tasks, quota);
+    const active = tasks.find((task) => task.assignee === employee.id && task.state === "running");
+    return { ...employee, status, label, capability: active?.capability };
+  });
+  const options = workers.map(({ id, name }) => [id, name]);
+  if (view.office.full) options.unshift(["", "Whole office"]);
+  selectOptions("office-employee", options);
+  const selected = workers.find(({ id }) => id === byId("office-employee").value);
+  const count = view.office.update(workers, selected, byId("show-paths").checked, view.state.project);
+  byId("paths-control").hidden = !view.office.full;
+  byId("path-key").hidden = !view.office.full || !byId("show-paths").checked;
+  byId("office-status").textContent = selected
+    ? selected.name + " · " + selected.label
+    : count + " of " + workers.length + " employees in view";
 }
 
-function setOfficeVisible(visible) {
-  view.officeVisible = visible;
-  byId("office-3d").hidden = !visible;
-  byId("office-2d").hidden = visible;
-  byId("office-toggle").textContent = visible ? "Return to 2D office" : "Try 3D office";
-  byId("office-toggle").setAttribute("aria-pressed", String(visible));
-  updateOffice();
-  view.office?.setVisible(visible);
-}
-
-async function toggleOffice() {
-  if (view.officeVisible) {
-    setOfficeVisible(false);
-    return;
-  }
-  const button = byId("office-toggle");
-  const generation = view.generation;
-  button.disabled = true;
-  notice("");
+async function openOffice(generation) {
+  const message = byId("office-loading");
   try {
-    if (!view.office) {
-      const { createOffice } = await import("./office-3d.mjs");
-      view.office = await createOffice(byId("office-canvas"));
-    }
-    if (generation === view.generation) setOfficeVisible(true);
-  } catch {
-    setOfficeVisible(false);
-    notice("3D office unavailable. Check that Three.js is installed locally and WebGL 2 is available.");
-  } finally {
-    button.disabled = false;
+    view.officeLoading ??= import("./office-3d.mjs")
+      .then(({ createOffice }) => createOffice(byId("office-canvas")));
+    const office = await view.officeLoading;
+    if (generation !== view.generation) return;
+    view.office = office;
+    updateOffice();
+    office.setVisible(true);
+    message.hidden = true;
+    document.querySelector(".office-controls").hidden = false;
+  } catch (error) {
+    if (generation !== view.generation) return;
+    console.error("Office startup failed", error);
+    view.officeLoading = null;
+    message.textContent = "3D office unavailable. Check the local models, Three.js installation and WebGL 2 support, then reload.";
+    message.hidden = false;
   }
 }
 
@@ -246,7 +221,8 @@ async function refresh(generation = view.generation) {
 }
 
 function closeProject() {
-  setOfficeVisible(false);
+  view.office?.setVisible(false);
+  byId("office-employee").replaceChildren();
   view.generation += 1;
   clearTimeout(view.reconnect);
   clearTimeout(view.refreshTimer);
@@ -315,6 +291,7 @@ async function openProject(project) {
   byId("project-content").hidden = false;
   view.cursor = state.cursor;
   connectStream(generation);
+  openOffice(generation);
 }
 
 async function loadProjects(selected = "") {
@@ -389,7 +366,7 @@ byId("quota-form").addEventListener("submit", (event) => {
 });
 byId("task-employee").addEventListener("change", updateCapabilities);
 byId("office-employee").addEventListener("change", updateOffice);
-byId("office-toggle").addEventListener("click", toggleOffice);
+byId("show-paths").addEventListener("change", updateOffice);
 byId("task-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const form = event.currentTarget;

@@ -149,14 +149,30 @@ def create_app(database: str | Path, token: str) -> FastAPI:
             path = previews / "char_generic_idle.png"
         return FileResponse(path, media_type="image/png")
 
+    layout_path = Path(__file__).with_name("office-layout.json")
+    layout = json.loads(layout_path.read_text(encoding="utf-8"))
+    models = {
+        "floor": assets / "flooring/floor_wood.glb",
+        "desk": assets / "furniture/desk_employee.glb",
+        "employee": assets / "characters/generic/char_generic.glb",
+    }
+    if layout:
+        required = {item["asset_id"] for item in layout["objects"]}
+        required.update("floor_" + zone["floor"] for zone in layout["zones"])
+        for folder in ("furniture", "equipment", "flooring", "building", "decorations", "characters", "accessories"):
+            for path in (assets / folder).rglob("*.glb"):
+                if path.stem in required and path.resolve().is_relative_to(assets.resolve()):
+                    models[path.stem] = path
+
+    @app.get("/office-layout", include_in_schema=False)
+    def office_layout():
+        return {"layout": layout, "models": sorted(models)}
+
     @app.get("/office-model/{model}", include_in_schema=False)
-    def office_model(model: Literal["floor", "desk", "employee"]):
-        files = {
-            "floor": "flooring/floor_wood.glb",
-            "desk": "furniture/desk_employee.glb",
-            "employee": "characters/generic/char_generic.glb",
-        }
-        return FileResponse(assets / files[model], media_type="model/gltf-binary")
+    def office_model(model: str):
+        if model not in models:
+            raise HTTPException(404, "Unknown office model")
+        return FileResponse(models[model], media_type="model/gltf-binary")
 
     bearer = HTTPBearer(auto_error=False)
 

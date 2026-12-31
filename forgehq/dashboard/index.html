@@ -51,16 +51,15 @@
       </div>
       <div class="overview">
         <section class="panel">
-          <div class="panel-head"><h2>Office</h2><button id="office-toggle" class="secondary" type="button" aria-pressed="false">Try 3D office</button></div>
-          <div id="office-2d" class="office" aria-label="Office preview">
-            <div class="office-floor" aria-hidden="true"></div>
-            <div id="scene-actors" aria-label="Simulated office activity"></div>
-          </div>
-          <div id="office-3d" hidden>
+          <div class="panel-head"><h2>Office</h2></div>
+          <div id="office-3d">
+            <p id="office-loading" role="status">Loading 3D office…</p>
             <div id="office-canvas"></div>
-            <div class="office-controls">
-              <label>Employee in 3D view<select id="office-employee"></select></label>
+            <div class="office-controls" hidden>
+              <label>Camera<select id="office-employee"></select></label>
+              <label id="paths-control" hidden><input type="checkbox" id="show-paths"> Show corridors</label>
               <p id="office-status" class="muted" role="status"></p>
+              <small id="path-key" hidden>Green corridor · Blue entrance</small>
             </div>
           </div>
           <ul id="office-workers" class="workers" aria-label="Office employees"></ul>

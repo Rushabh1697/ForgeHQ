@@ -5,7 +5,7 @@ __pycache__/
 .env
 /node_modules/
 
-# The full production pack is kept locally. Publish only the office trial's cleared previews.
+# Keep the full production pack local. Publish only selected runtime assets.
 /ForgeHQ_Asset_Pack*.zip
 /assets/*
 !/assets/characters/
@@ -27,3 +27,53 @@ __pycache__/
 !/assets/previews/char_codex_idle.png
 !/assets/previews/char_qwen_idle.png
 !/assets/previews/char_generic_idle.png
+
+# Runtime office models, excluding reference-only artwork.
+!/assets/building/
+/assets/building/*
+!/assets/characters/antigravity/
+/assets/characters/antigravity/*
+!/assets/characters/chatgpt/
+/assets/characters/chatgpt/*
+!/assets/characters/codex/
+/assets/characters/codex/*
+!/assets/characters/qwen/
+/assets/characters/qwen/*
+!/assets/decorations/
+/assets/decorations/*
+!/assets/equipment/
+/assets/equipment/*
+!/assets/furniture/bookshelf.glb
+!/assets/furniture/chair_executive.glb
+!/assets/furniture/chair_meeting.glb
+!/assets/furniture/chair_office.glb
+!/assets/characters/antigravity/char_antigravity.glb
+!/assets/characters/chatgpt/char_chatgpt.glb
+!/assets/characters/codex/char_codex.glb
+!/assets/characters/qwen/char_qwen.glb
+!/assets/equipment/coffee_machine.glb
+!/assets/furniture/desk_executive.glb
+!/assets/equipment/desk_lamp.glb
+!/assets/furniture/filing_cabinet.glb
+!/assets/flooring/floor_carpet.glb
+!/assets/flooring/floor_concrete.glb
+!/assets/equipment/keyboard.glb
+!/assets/equipment/laptop_open.glb
+!/assets/furniture/lounge_chair.glb
+!/assets/equipment/monitor.glb
+!/assets/equipment/mouse.glb
+!/assets/furniture/notice_board.glb
+!/assets/decorations/plant_large.glb
+!/assets/decorations/plant_small.glb
+!/assets/equipment/project_display.glb
+!/assets/furniture/reception_desk.glb
+!/assets/equipment/security_terminal.glb
+!/assets/equipment/server_rack.glb
+!/assets/furniture/sofa.glb
+!/assets/furniture/storage_cabinet.glb
+!/assets/furniture/table_conference.glb
+!/assets/building/wall_cutaway.glb
+!/assets/building/wall_glass.glb
+!/assets/building/wall_solid.glb
+!/assets/equipment/water_dispenser.glb
+!/assets/furniture/whiteboard.glb

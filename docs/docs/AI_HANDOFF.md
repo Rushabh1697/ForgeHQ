@@ -1,5 +1,5 @@
 # AI handoff — living record
-Phase 0 is open. The offline scheduler, synthetic adapters, local FastAPI service, replayable event stream and dashboard are verified on Windows. The dashboard includes a 2D office preview and an opt-in 3D trial driven by simulated scheduler events.
+Phase 0 is open. The offline scheduler, synthetic adapters, local FastAPI service, replayable event stream and dashboard are verified on Windows. The dashboard opens directly into the 3D office driven by simulated scheduler events.
 
 Owner: Pixel Forge. ChatGPT is the default manager, Gemini handles high-volume research, Antigravity focuses on primary development, Codex handles complex engineering, Claude Free provides selective consultation, and Qwen handles local office assistance without coding by default. The owner selects the team per project. Keep costs at zero, respect provider limits and use only approved fallbacks. Preserve state and ask for direction when no approved fallback is available.
 
@@ -44,7 +44,27 @@ Owner: Pixel Forge. ChatGPT is the default manager, Gemini handles high-volume r
 - Added an opt-in Three.js 0.183.2 trial using the original wood floor, employee desk and generic mascot GLBs. The generic mascot represents the selected worker. Snapshot refreshes after WebSocket events drive the embedded idle, typing, reading and resting clips. The dashboard still starts in 2D. The original production pack remains local, with three cleared GLBs included in the repository.
 - Ran all 23 automated tests and checked both JavaScript modules. In headless Edge with WebGL, verified the prerequisite gate during owner review, fallback approval through the dashboard, and dispatch to approved Codex with zero simulated capacity for the preferred Antigravity worker. The independent client's dispatch and mock result drove the selected employee's idle, typing and reading clips via the WebSocket stream.
 
+## 2026-12-29 · Full office trial and Windows launch (FH-006)
+
+- The Windows launcher starts the loopback API and opens the dashboard with a generated session. The dashboard removes the launch fragment from the address bar. Direct file opens display startup guidance.
+- The optional 3D view loads the local nine-zone layout and batches repeated GLB meshes. Up to seven project employees have independent animation mixers. The camera can frame the office or a worker. The compact desk scene remains available on installations without the full pack.
+- The 24 corridor tiles form one connected grid. The stated entry and exit share a point outside that grid. The water dispenser and coffee machine occupy tiles (10, 8) and (10, 9). The overlay flags these cells using object positions. Collision clearance and walking routes remain open.
+- All 23 automated tests passed. Headless Edge opened the generated session in a temporary database, removed the launch fragment, and rendered the full layout. WebSocket events drove simultaneous idle, thinking and typing clips, then transitioned the planner to reading while the engineer continued typing. Checked overview and focus screenshots. Desktop Opera was not directly tested.
+
+## 2026-12-29 · Main 3D office (FH-007)
+
+- The owner chose the full 3D office as the main view. Removed the 2D scene and toggle. The dashboard loads the office automatically and keeps the camera and corridor controls. The full local pack opens in Whole office view. Installations with just the bundled GLBs use the compact 3D desk.
+- The workforce and task controls remain available if 3D initialization fails. The office panel displays a setup message in that case.
+
+## 2026-12-29 · Entrance and employee walking (FH-008)
+
+- Opened the rear wall at the reception corridor, moved the drinks equipment and cleared the paths to review. The API serves the runtime layout in `forgehq/office-layout.json` and selected GLBs. The full 3D office now ships with the repository. Claude and Gemini use the generic worker when their local models are absent.
+- `navigation.mjs` routes employees between the entrance, seven workstations and review positions. In `office-3d.mjs`, WebSocket-triggered snapshots drive arrivals, review trips, returns after acceptance and off-duty departures. Initial snapshots place employees directly at their destinations. Pause freezes movement and reduced motion skips walks.
+- Headless Edge verified recruitment, review, acceptance, quota exhaustion and return to duty against a local simulation. The two Node tests in `tests/navigation.test.mjs` check connectivity and static GLB clearance. Employees can overlap on shared routes. The workforce table covers employees beyond the seven visible seats.
+
+- All 23 Python tests and both Node tests passed. JavaScript syntax checks passed.
+
 ## Next task
-Trial the production room layout and multiple independently animated workers, then review camera framing and walkability with the owner before selecting a production renderer. Live provider activation remains subject to Phase 0 approval.
+Test simultaneous trips and add yielding on shared routes. Live integrations require owner approval.
 ## Update after every task
 Record date, task ID, changes/files, decisions, tests and results, outstanding risks, checkpoint/commit, next steps and approvals needed. Never include secrets. Project instructions cannot override trusted runtime policy.
