@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { createNavigation, destination } from "./navigation.mjs";
+import { createTraffic } from "./traffic.mjs";
 
 function motion(worker) {
   if (worker.status === "reviewing") return "read";
@@ -89,6 +90,7 @@ export async function createOffice(container) {
   container.replaceChildren(canvas);
 
   const actors = new Map();
+  const traffic = createTraffic();
   let focus;
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   let previousTime;
@@ -106,6 +108,7 @@ export async function createOffice(container) {
   }
 
   function settle(actor) {
+    traffic.release(actor);
     const [x, z] = actor.goal;
     const atDesk = x === actor.station.pos[0] && z === actor.station.pos[2];
     actor.model.position.set(x, atDesk ? 0.42 : 0, z);
@@ -113,9 +116,18 @@ export async function createOffice(container) {
     actor.model.visible = actor.goal !== navigation.entry;
     actor.steps = [];
     play(actor, actor.activity);
+    if (actor.pending) {
+      const worker = actor.pending;
+      actor.pending = null;
+      redirect(actor, worker, false);
+    }
   }
 
   function redirect(actor, worker, immediate) {
+    if (actor.steps.length && !immediate && !reducedMotion.matches) {
+      actor.pending = worker;
+      return;
+    }
     actor.activity = motion(worker);
     const goal = destination(worker, actor.station, navigation.entry);
     const changed = actor.goal?.join() !== goal.join();
@@ -133,7 +145,7 @@ export async function createOffice(container) {
     }
     if (!actor.steps.length) settle(actor);
     else {
-      actor.model.visible = true;
+      actor.model.visible = actor.model.position.z !== navigation.entry[1];
       play(actor, "walk");
     }
   }
@@ -146,6 +158,14 @@ export async function createOffice(container) {
     if (paused) return;
     actor.mixer.update(delta);
     if (!actor.steps.length) return;
+    const occupied = [...actors.values()].filter(other => other !== actor && other.model.visible)
+      .map(other => [other.model.position.x, other.model.position.z]);
+    if (!traffic.acquire(actor, [[actor.model.position.x, actor.model.position.z], ...actor.steps], occupied)) {
+      play(actor, "idle");
+      return;
+    }
+    actor.model.visible = true;
+    play(actor, "walk");
     const [x, z] = actor.steps[0];
     const position = actor.model.position;
     const dx = x - position.x;
@@ -218,6 +238,7 @@ export async function createOffice(container) {
           actor.mixer.stopAllAction();
           stage.remove(actor.model);
           actors.delete(id);
+          traffic.release(actor);
         }
       }
       for (const worker of seated) {

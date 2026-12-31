@@ -64,7 +64,13 @@ Owner: Pixel Forge. ChatGPT is the default manager, Gemini handles high-volume r
 
 - All 23 Python tests and both Node tests passed. JavaScript syntax checks passed.
 
+## Collision avoidance (FH-009)
+
+- Added complete-route reservations with 0.8 metre clearance. Employees wait at their origin until conflicting trips finish. Separate paths can run concurrently. New hires wait out of view at the entrance. Events received during travel are applied on arrival.
+- Tested opposing and crossing paths, reservation release, and seven simultaneous review trips with separation checked every frame. All 23 Python tests and four Node tests passed. JavaScript syntax checks passed. This test exercises the movement rules without a browser.
+- Conservative reservations reduce corridor throughput. This remains simulation-only.
+
 ## Next task
-Test simultaneous trips and add yielding on shared routes. Live integrations require owner approval.
+Visually review busy corridor traffic and tune waiting behavior. Live integrations require owner approval.
 ## Update after every task
 Record date, task ID, changes/files, decisions, tests and results, outstanding risks, checkpoint/commit, next steps and approvals needed. Never include secrets. Project instructions cannot override trusted runtime policy.
