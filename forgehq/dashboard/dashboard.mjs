@@ -166,13 +166,15 @@ function render(state) {
     }
     if (task.coding) {
       const testNote = Array.isArray(task.coding.test_command) ? " · Tests: " + JSON.stringify(task.coding.test_command) : "";
-      item.append(element("div", "Local model · " + task.coding.model + " · " + task.coding.file + testNote));
+      const imageNote = task.coding.test_image ? " · Image: " + task.coding.test_image : "";
+      item.append(element("div", "Coding model · " + task.coding.model + " · " + task.coding.file + testNote + imageNote));
     }
     if (task.tests && task.tests.status !== "not requested") {
       const code = Number.isInteger(task.tests.exit_code) ? " (exit " + task.tests.exit_code + ")" : "";
+      const img = task.tests.image ? " [" + task.tests.image + "]" : "";
       const note = task.tests.note ? "\n" + task.tests.note : "";
       const body = task.tests.output ? "\n" + task.tests.output : "";
-      item.append(element("pre", "Project tests · " + task.tests.status + code + note + body));
+      item.append(element("pre", "Project tests · " + task.tests.status + code + img + note + body));
     }
     if (task.recovery) {
       item.append(element("p", "Application interrupted. Review the diff, then restore originals or complete the approved changes."));
@@ -395,7 +397,7 @@ byId("show-paths").addEventListener("change", updateOffice);
 byId("task-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const form = event.currentTarget;
-  const { title, preferred, capability, folder, file, model, adapter, test_command } = formData(form);
+  const { title, preferred, capability, folder, file, model, adapter, test_command, test_image } = formData(form);
   const dependencies = new FormData(form).getAll("dependencies");
   let parsedTestCommand = null;
   if (test_command) {
@@ -410,7 +412,11 @@ byId("task-form").addEventListener("submit", (event) => {
       return;
     }
   }
-  change("/tasks", "POST", { title, preferred, capability, dependencies, folder: folder || null, file: file || null, model: adapter !== "ollama" ? adapter + (model ? ":" + model : "") : model || null, test_command: parsedTestCommand }, form);
+  if (test_image && !parsedTestCommand) {
+    notice("Enter a test command when specifying a local Docker test image.");
+    return;
+  }
+  change("/tasks", "POST", { title, preferred, capability, dependencies, folder: folder || null, file: file || null, model: adapter !== "ollama" ? adapter + (model ? ":" + model : "") : model || null, test_command: parsedTestCommand, test_image: test_image || null }, form);
 });
 byId("dispatch").addEventListener("click", () => change("/start", "POST"));
 byId("pause").addEventListener("click", () => change("/pause", "PUT", { paused: !view.state.project.paused }));

@@ -120,6 +120,49 @@ class OfficeCodingTest(test_api.ApiTest):
         self.assertEqual(recorded['tests']['status'], 'passed')
         self.assertEqual(recorded['coding']['test_command'], ['python', '-m', 'unittest'])
 
+    def test_custom_test_image_validation_and_forwarding(self):
+        source = self.database.parent / 'deps.py'
+        source.write_text('value = 1\n')
+        project = self.create()
+        path = '/projects/' + project.json()['project_id']
+        quota = self.change('PUT', path + '/quotas/openai', project, {'remaining': 2})
+
+        missing_cmd = self.change('POST', path + '/tasks', quota, {
+            'title': 'No cmd', 'capability': 'plan', 'preferred': project.json()['manager_id'],
+            'folder': str(source.parent), 'file': source.name, 'model': 'test-local',
+            'test_image': 'deps:py312',
+        })
+        self.assertEqual(missing_cmd.status_code, 400)
+
+        bad_image = self.change('POST', path + '/tasks', quota, {
+            'title': 'Bad img', 'capability': 'plan', 'preferred': project.json()['manager_id'],
+            'folder': str(source.parent), 'file': source.name, 'model': 'test-local',
+            'test_command': ['python', '-m', 'unittest'], 'test_image': 'bad image:latest',
+        })
+        self.assertEqual(bad_image.status_code, 400)
+
+        task = self.change('POST', path + '/tasks', quota, {
+            'title': 'With image', 'capability': 'plan', 'preferred': project.json()['manager_id'],
+            'folder': str(source.parent), 'file': source.name, 'model': 'test-local',
+            'test_command': ['python', '-m', 'unittest'], 'test_image': 'deps:py312',
+        })
+        self.assertEqual(task.status_code, 201, task.text)
+        fake_result = {'status': 'passed', 'exit_code': 0, 'output': 'OK\n', 'image': 'deps:py312'}
+        with patch('forgehq.coding.OllamaAdapter.generate', return_value='value = 2\n'), \
+             patch('forgehq.project_tests.run_tests', return_value=fake_result) as runner:
+            started = self.change('POST', path + '/start', task)
+            self.assertEqual(started.status_code, 200)
+            for _ in range(100):
+                state = self.client.get(path + '/state', headers=self.auth)
+                if state.json()['tasks'][0]['state'] == 'reviewing':
+                    break
+                time.sleep(0.01)
+            self.assertEqual(state.json()['tasks'][0]['state'], 'reviewing')
+            self.assertEqual(runner.call_args.kwargs.get('image'), 'deps:py312')
+        recorded = state.json()['tasks'][0]
+        self.assertEqual(recorded['coding']['test_image'], 'deps:py312')
+        self.assertEqual(recorded['tests']['image'], 'deps:py312')
+
     def test_emergency_stop_cancels_in_flight_coding(self):
         import threading
         from forgehq.coding import CodingCancelled, _ACTIVE_TOKEN

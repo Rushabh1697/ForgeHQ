@@ -1,20 +1,124 @@
 const el = id => document.getElementById(id);
 try { el('session').value = sessionStorage.getItem('forgehq-session') || ''; } catch {}
 let proposal;
+
+function formatTestRun(result) {
+  const label = result.run_id ? 'Run ' + result.run_id + ' · ' : '';
+  const code = Number.isInteger(result.exit_code) ? ' (exit ' + result.exit_code + ')' : '';
+  const image = result.image ? ' [' + result.image + ']' : '';
+  const cmd = result.command ? '\n' + JSON.stringify(result.command) : '';
+  const output = result.output ? '\n' + result.output : '';
+  const note = result.note ? '\n' + result.note : '';
+  return label + result.status + code + image + cmd + output + note;
+}
+
+function setProposalActionsVisible(visible) {
+  el('run-tests').hidden = !visible;
+  el('approve').hidden = !visible;
+  el('reject').hidden = !visible;
+}
+
+async function getJson(url) {
+  const response = await fetch(url, {headers: {Authorization: 'Bearer ' + el('session').value}});
+  if (!response.ok) throw new Error('Connect your local session first');
+  return response.json();
+}
+
+async function call(url, body) {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + el('session').value},
+    body: JSON.stringify(body),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : 'Check the form fields');
+  return result;
+}
+
+async function busy(action) {
+  document.querySelectorAll('button').forEach(b => b.disabled = true);
+  try { await action(); } catch (error) { el('status').textContent = error.message; }
+  finally { document.querySelectorAll('button').forEach(b => b.disabled = false); }
+}
+
+async function loadImages(announce = false) {
+  const data = await getJson('/coding/test-images');
+  const datalist = el('test-image-options');
+  datalist.replaceChildren();
+  const names = data.images && data.images.length ? data.images : [data.default || 'python:3.12-slim'];
+  for (const name of names) {
+    const opt = document.createElement('option');
+    opt.value = name;
+    datalist.append(opt);
+  }
+  if (announce) {
+    el('status').textContent = data.available
+      ? 'Found ' + data.images.length + ' local Docker image(s).'
+      : 'Docker is unavailable. Showing default image ' + (data.default || 'python:3.12-slim') + '.';
+  }
+}
+
+async function loadProposals(announce = false) {
+  const proposals = await getJson('/coding/proposals');
+  const container = el('saved-proposals');
+  container.replaceChildren();
+  for (const item of proposals) {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--line)';
+    const summary = document.createElement('span');
+    const files = item.files.map(f => f.operation.toUpperCase() + ' ' + f.name).join(', ');
+    const testInfo = item.test_count ? ' · ' + item.test_count + ' test run(s), last: ' + item.last_test_status : '';
+    const interrupted = item.interrupted ? ' · INTERRUPTED' : '';
+    summary.textContent = item.status.toUpperCase() + interrupted + ' · ' + item.folder + ' · ' + files + testInfo;
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.textContent = 'Open';
+    open.onclick = () => busy(async () => {
+      const full = await getJson('/coding/proposals/' + item.id);
+      proposal = full;
+      el('diff').textContent = full.diff || 'No changes proposed.';
+      const historyText = (full.tests || []).map(formatTestRun).join('\n\n');
+      el('test-results').textContent = historyText;
+      el('review').hidden = false;
+      const editable = full.status === 'pending' && !full.interrupted && !full.office_task;
+      setProposalActionsVisible(editable);
+      el('status').textContent = editable
+        ? 'Reopened pending proposal ' + full.id.slice(0, 8) + '. Review diff and test results before approving.'
+        : 'Viewing ' + full.status + (full.interrupted ? ' (interrupted)' : '') + ' proposal ' + full.id.slice(0, 8) + '.';
+    });
+    row.append(summary, open);
+    container.append(row);
+  }
+  if (announce) {
+    el('status').textContent = proposals.length
+      ? 'Loaded ' + proposals.length + ' saved proposal(s).'
+      : 'No saved standalone proposals found.';
+  }
+}
+
+el('load-images').onclick = () => busy(() => loadImages(true));
+el('load-proposals').onclick = () => busy(() => loadProposals(true));
+
 el('run-tests').onclick = () => busy(async () => {
+  if (!proposal || !proposal.id) throw new Error('Generate or open a proposal first');
   let command;
   try { command = JSON.parse(el('test-command').value); } catch { throw new Error('Enter test arguments as a JSON array'); }
-  if (!Array.isArray(command) || !command.length || command.some(arg => typeof arg !== 'string')) throw new Error('Enter a nonempty array of string arguments');
+  if (!Array.isArray(command) || !command.length || command.some(arg => typeof arg !== 'string')) {
+    throw new Error('Enter a nonempty array of string arguments');
+  }
+  const image = el('test-image').value.trim() || null;
   el('status').textContent = 'Running tests on the proposed changes. Your project is unchanged.';
-  const result = await call('/coding/proposals/' + proposal.id + '/tests', {command});
-  const text = 'Run ' + result.run_id + ' · ' + result.status + '\n' + JSON.stringify(command) + '\n' + (result.output || '') + '\n' + (result.note || '');
-  el('test-results').textContent = text + '\n\n' + el('test-results').textContent;
+  const result = await call('/coding/proposals/' + proposal.id + '/tests', {command, image});
+  const text = formatTestRun(result);
+  el('test-results').textContent = el('test-results').textContent
+    ? text + '\n\n' + el('test-results').textContent
+    : text;
   el('status').textContent = 'Tests ' + result.status + '. Review results and changes before approval.';
+  loadProposals(false).catch(() => {});
 });
+
 el('load-recovery').onclick = () => busy(async () => {
-  const response = await fetch('/coding/recovery', {headers: {Authorization: 'Bearer ' + el('session').value}});
-  if (!response.ok) throw new Error('Connect your local session first');
-  const reviews = await response.json();
+  const reviews = await getJson('/coding/recovery');
   el('recoveries').replaceChildren();
   for (const review of reviews) {
     const block = document.createElement('section');
@@ -28,24 +132,17 @@ el('load-recovery').onclick = () => busy(async () => {
         const result = await call('/coding/proposals/' + review.id + '/recover', {approve});
         el('status').textContent = result.status;
         block.remove();
+        loadProposals(false).catch(() => {});
       });
       block.append(button);
     }
     el('recoveries').append(block);
   }
-  el('status').textContent = reviews.length ? 'Review interrupted changes below. Office tasks must be recovered from the office dashboard.' : 'No interrupted changes found.';
+  el('status').textContent = reviews.length
+    ? 'Review interrupted changes below. Office tasks must be recovered from the office dashboard.'
+    : 'No interrupted changes found.';
 });
-async function call(url, body) {
-  const response = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer ' + el('session').value}, body:JSON.stringify(body)});
-  const result = await response.json();
-  if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : 'Check the form fields');
-  return result;
-}
-async function busy(action) {
-  document.querySelectorAll('button').forEach(b => b.disabled = true);
-  try { await action(); } catch (error) { el('status').textContent = error.message; }
-  finally { document.querySelectorAll('button').forEach(b => b.disabled = false); }
-}
+
 el('coding-form').onsubmit = event => {
   event.preventDefault();
   busy(async () => {
@@ -58,11 +155,22 @@ el('coding-form').onsubmit = event => {
     proposal = await call('/coding/proposals', data);
     el('diff').textContent = proposal.diff || 'No changes proposed.';
     el('review').hidden = !proposal.diff;
+    setProposalActionsVisible(Boolean(proposal.diff));
     el('status').textContent = 'Review the diff before approving.';
+    loadProposals(false).catch(() => {});
   });
 };
-for (const decision of ['approve', 'reject']) el(decision).onclick = () => busy(async () => {
-  const result = await call('/coding/proposals/' + proposal.id, {approve:decision === 'approve'});
-  el('status').textContent = result.status;
-  el('review').hidden = true;
-});
+
+for (const decision of ['approve', 'reject']) {
+  el(decision).onclick = () => busy(async () => {
+    if (!proposal || !proposal.id) throw new Error('Generate or open a proposal first');
+    const result = await call('/coding/proposals/' + proposal.id, {approve: decision === 'approve'});
+    el('status').textContent = result.status;
+    setProposalActionsVisible(false);
+    loadProposals(false).catch(() => {});
+  });
+}
+
+if (el('session').value) {
+  loadImages(false).catch(() => {});
+}

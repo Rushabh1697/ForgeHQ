@@ -11,7 +11,10 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from forgehq.coding import CodingService
-from forgehq.project_tests import MAX_OUTPUT_BYTES, run_tests, snapshot, validate_command
+from forgehq.project_tests import (
+    DEFAULT_IMAGE, MAX_OUTPUT_BYTES, list_local_images, run_tests, snapshot,
+    validate_command, validate_image,
+)
 
 
 class FakeAdapter:
@@ -222,6 +225,58 @@ class ProjectTestsSuite(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 2.0)
         proc.kill.assert_called_once()
         cleanup.assert_called_once()
+
+    def test_validate_image_and_list_local_images(self):
+        self.assertEqual(validate_image(None), DEFAULT_IMAGE)
+        self.assertEqual(validate_image('my-app/tests:3.12'), 'my-app/tests:3.12')
+        self.assertEqual(
+            validate_image('python@sha256:' + 'a' * 64),
+            'python@sha256:' + 'a' * 64,
+        )
+        for bad in ['', '   ', '-v', 'bad image:1', 'img;rm -rf /', 'img:latest extra', 'a' * 201, 'python@sha256:short', 123]:
+            with self.assertRaises(ValueError):
+                validate_image(bad)
+
+        ok = subprocess.CompletedProcess(
+            args=['docker', 'images'],
+            returncode=0,
+            stdout='my-app:1\n<none>:<none>\npython:3.12-slim\nmy-app:1\nbad image:x\n',
+            stderr='',
+        )
+        with patch('forgehq.project_tests.subprocess.run', return_value=ok):
+            listed = list_local_images()
+        self.assertTrue(listed['available'])
+        self.assertEqual(listed['images'], ['python:3.12-slim', 'my-app:1'])
+
+        with patch('forgehq.project_tests.subprocess.run', side_effect=FileNotFoundError('no docker')):
+            unavailable = list_local_images()
+        self.assertFalse(unavailable['available'])
+        self.assertEqual(unavailable['default'], DEFAULT_IMAGE)
+        self.assertEqual(unavailable['images'], [])
+
+    def test_run_tests_uses_validated_custom_image(self):
+        review = self.make_review()
+        with self.assertRaises(ValueError):
+            run_tests(self.db, review['id'], ['python', '-m', 'unittest'], image='--privileged')
+
+        proc = MagicMock()
+        proc.stdout = FakeStdout([b'OK\n'])
+        proc.returncode = 0
+        proc.wait.return_value = 0
+        captured = {}
+
+        def fake_popen(args, stdin, stdout, stderr):
+            captured['args'] = args
+            return proc
+
+        with patch('forgehq.project_tests.subprocess.Popen', side_effect=fake_popen), \
+             patch('forgehq.project_tests.subprocess.run'):
+            result = run_tests(self.db, review['id'], ['python', '-m', 'unittest'], image='forgehq-deps:py312')
+
+        self.assertEqual(result['status'], 'passed')
+        self.assertEqual(result['image'], 'forgehq-deps:py312')
+        self.assertIn('--pull=never', captured['args'])
+        self.assertIn('forgehq-deps:py312', captured['args'])
 
     def test_run_tests_requires_pending_review(self):
         review = self.make_review()

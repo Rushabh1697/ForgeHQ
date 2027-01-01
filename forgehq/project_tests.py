@@ -3,6 +3,7 @@ from contextlib import closing
 import io
 import os
 from pathlib import Path
+import re
 import sqlite3
 import subprocess
 import tarfile
@@ -20,6 +21,7 @@ EXCLUDED_SUFFIXES = (
     '.sqlite', '.sqlite3', '.sqlite3-wal', '.sqlite3-shm', '.sqlite3-journal',
 )
 DEFAULT_IMAGE = 'python:3.12-slim'
+IMAGE_PATTERN = re.compile(r'^[a-zA-Z0-9][a-zA-Z0-9._/-]*(?::[a-zA-Z0-9._-]+)?(?:@sha256:[0-9a-f]{64})?$')
 MAX_OUTPUT_BYTES = 32_000
 MAX_FILE_BYTES = 2_000_000
 MAX_SNAPSHOT_BYTES = 20_000_000
@@ -91,20 +93,61 @@ def snapshot(folder: str | Path, changes: list[tuple[str, bytes | None, bytes | 
     return archive.getvalue()
 
 
+def validate_image(image: str | None) -> str:
+    if image is None:
+        return DEFAULT_IMAGE
+    if not isinstance(image, str):
+        raise ValueError('Provide a local Docker image name as text')
+    cleaned = image.strip()
+    if not cleaned or len(cleaned) > 200 or not IMAGE_PATTERN.fullmatch(cleaned):
+        raise ValueError('Invalid local Docker image reference')
+    return cleaned
+
+
+def list_local_images() -> dict:
+    try:
+        completed = subprocess.run(
+            ['docker', 'images', '--format', '{{.Repository}}:{{.Tag}}'],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return {'available': False, 'default': DEFAULT_IMAGE, 'images': []}
+    if completed.returncode != 0:
+        return {'available': False, 'default': DEFAULT_IMAGE, 'images': []}
+    seen = set()
+    images = []
+    for raw in completed.stdout.splitlines():
+        candidate = raw.strip()
+        if not candidate or '<none>' in candidate or candidate in seen:
+            continue
+        try:
+            validated = validate_image(candidate)
+        except ValueError:
+            continue
+        seen.add(validated)
+        images.append(validated)
+    images.sort(key=lambda name: (name != DEFAULT_IMAGE, name))
+    return {'available': True, 'default': DEFAULT_IMAGE, 'images': images}
+
+
 def run_tests(
     database: str | Path,
     review: str,
     command: list[str],
     cancel_event: threading.Event | None = None,
+    image: str | None = None,
 ) -> dict:
     validate_command(command)
+    selected_image = validate_image(image)
     if cancel_event is not None and cancel_event.is_set():
         return {
             'status': 'cancelled',
             'exit_code': None,
             'output': '',
             'command': command,
-            'image': DEFAULT_IMAGE,
+            'image': selected_image,
             'note': 'Cancelled before container started. Source remains unchanged.',
         }
     with closing(sqlite3.connect(database)) as db:
@@ -122,7 +165,7 @@ def run_tests(
             'exit_code': None,
             'output': '',
             'command': command,
-            'image': DEFAULT_IMAGE,
+            'image': selected_image,
             'note': 'Cancelled before container started. Source remains unchanged.',
         }
     name = 'forgehq-test-' + uuid.uuid4().hex
@@ -137,7 +180,7 @@ def run_tests(
         '--pids-limit=64', '--memory=512m', '--cpus=1', '--user=65534:65534',
         '--tmpfs=/workspace:rw,nosuid,size=64m,mode=1777',
         '--tmpfs=/tmp:rw,nosuid,size=32m,mode=1777',
-        '-i', '--entrypoint=python', DEFAULT_IMAGE, '-c', script,
+        '-i', '--entrypoint=python', selected_image, '-c', script,
     ]
     started = False
     try:
@@ -204,11 +247,11 @@ def run_tests(
                 'exit_code': process.returncode,
                 'output': chunks.decode('utf-8', errors='replace'),
                 'command': command,
-                'image': DEFAULT_IMAGE,
+                'image': selected_image,
                 'note': '32 KB output limit. No network or host mounts. Source remains unchanged.',
             }
     except OSError as error:
-        return {'status': 'unavailable', 'exit_code': None, 'output': str(error), 'command': command}
+        return {'status': 'unavailable', 'exit_code': None, 'output': str(error), 'command': command, 'image': selected_image}
     finally:
         if started:
             try:

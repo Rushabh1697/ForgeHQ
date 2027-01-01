@@ -10,7 +10,12 @@ The API serves one local owner session and binds to `127.0.0.1` when started wit
 | `POST /projects` | Create a project and its manager |
 | `GET /projects/{project_id}/state` | Consistent snapshot and event cursor |
 | `POST /projects/{project_id}/employees` | Recruit a simulated employee into the project |
-| `POST /projects/{project_id}/tasks` | Queue a task, its prerequisites, approved fallbacks, and optional local coding fields (`folder`, `file`, `model`, `test_command`) |
+| `POST /projects/{project_id}/tasks` | Queue a task, its prerequisites, approved fallbacks, and optional local coding fields (`folder`, `file`, `model`, `test_command`, `test_image`) |
+| `GET /coding/proposals` | List the 50 newest standalone coding proposals with file operations, interruption flag, and test run summary |
+| `GET /coding/proposals/{review_id}` | Reopen a coding proposal with its diff, file operations, interruption flag, and persisted test history |
+| `POST /coding/proposals/{review_id}/tests` | Run or re-run isolated Docker tests (`command`, optional `image`) on a standalone pending proposal |
+| `GET /coding/proposals/{review_id}/tests` | List persisted test runs for a coding proposal |
+| `GET /coding/test-images` | List validated local Docker images available for `--pull=never` isolated test runs |
 | `PUT /projects/{project_id}/quotas/{group}` | Set simulated capacity for a group used by this project. A null value means unknown |
 | `GET /accounts/usage?project_id=…` | Read simulated quotas for the project's groups |
 | `POST /projects/{project_id}/start` | Recover expired attempts and dispatch at most one eligible task |

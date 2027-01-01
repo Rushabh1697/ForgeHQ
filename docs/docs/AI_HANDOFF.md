@@ -71,7 +71,7 @@ Owner: Pixel Forge. ChatGPT is the default manager, Gemini handles high-volume r
 - Conservative reservations reduce corridor throughput. This remains simulation-only.
 
 ## Next task
-Add live provider adapter approval checks (Codex CLI / Antigravity CLI / local Ollama smoke verification) and add project-specific dependency images and persisted proposal reopening. Standalone test re-runs are implemented in FH-017.
+Add Claude / Gemini authorized adapter evaluation (once account entitlements and terms are confirmed), add project-level dependency image build guidance/check, and run an end-to-end browser check of the updated `/coding` saved-proposal and test-image controls.
 
 ## Isolated project tests and in-flight cancellation (FH-015, FH-016)
 
@@ -142,3 +142,12 @@ Record date, task ID, changes/files, decisions, tests and results, outstanding r
 - Verified installed CLI 1.6.7 and official headless/settings documentation. Uses temporary cwd, structured-output schema, strict tool permissions, disabled non-workspace access and slash expansion, no shared-server attachment and no permission-bypass flags. Prompts contain only the selected file contents and task instructions. Existing provider authentication and provider-side conversation retention apply.
 - A live synthetic-file request returned the requested edit. No user project was sent in that test. Automated coverage includes structured envelope parsing, CLI failure, pre-launch cancellation, approval-before-write and Antigravity scheduler dispatch/review/approval.
 - All 75 Python tests and four Node tests passed with dashboard syntax checks. This adapter generates proposals, without autonomous shell execution. Global CLI customizations remain under the owner's Antigravity configuration; process isolation is based on strict headless permissions, not an OS container. Time/output limits and Windows process-tree termination bound the invocation.
+
+## Persisted proposal reopening and custom test images (FH-020, FH-021)
+
+- Took over after Codex commits `c9adeef`, `6f94b24`, and `f502b9e` (verified baseline: 74/75 Python tests in sandbox + `os.link` restriction, 4/4 Node tests).
+- Added allowlisted local Docker image validation (`validate_image`, rejecting flags/spaces/metacharacters/digests mismatch), read-only `list_local_images()` (`GET /coding/test-images`), optional `image` column migration on `coding_test_config`, `test_image` on office tasks, and `image` on standalone `POST /coding/proposals/{review_id}/tests` (always with `--pull=never` and `--entrypoint=python`).
+- Added `GET /coding/proposals` (50 newest standalone proposals with file ops, interruption flag, and test run summary) and `GET /coding/proposals/{review_id}` (full diff, files, interruption flag, office flag, and persisted test run history).
+- Updated [coding.html](../../forgehq/dashboard/coding.html), [coding.mjs](../../forgehq/dashboard/coding.mjs), [index.html](../../forgehq/dashboard/index.html), and [dashboard.mjs](../../forgehq/dashboard/dashboard.mjs) with saved proposal browsing/reopening, local Docker image picker/refresh, `run-tests`/`approve`/`reject` guards, image/exit-code display, aligned 1000-char test argument validation, and accurate `Coding model` label.
+- Added unit and API coverage in `tests/test_project_tests.py`, `tests/test_proposal_tests.py` (including restart persistence), and `tests/test_office_coding.py` (`test_image` validation/forwarding).
+- Verified 79 Python tests (78 in sandbox + `test_hard_link_rejected` verified outside sandbox), 4 Node tests, `node --check` on dashboard scripts, and UTF-8 validity. Live browser visual check of the new `/coding` controls remains pending.

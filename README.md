@@ -10,7 +10,7 @@ The adapter edits up to 12 file operations per request, with a 200 KB combined i
 
 ## Isolated project tests
 
-Office coding tasks accept an optional **Test command as JSON arguments** (for example `["python","-m","unittest","discover"]`). After generating a pending proposal, ForgeHQ sends a filtered snapshot (excluding hidden files, common secret folders, `.pem`/`.key`/`.pfx` and SQLite database/WAL files) with the proposed changes applied into a restricted `python:3.12-slim` Docker container (`--pull=never`, `--network=none`, `--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`, memory/CPU/PID limits, non-root user, 60 s timeout, 32 KB output limit). Test results appear on the task review card before approval. Your project folder remains unchanged until you approve. If Docker or the local image is unavailable, the task enters review with status `unavailable`.
+Office coding tasks accept an optional **Test command as JSON arguments** (for example `["python","-m","unittest","discover"]`) and an optional **Local Docker test image** (default `python:3.12-slim`). Custom images must already exist locally and provide `python` on `PATH`. After generating a pending proposal, ForgeHQ sends a filtered snapshot (excluding hidden files, common secret folders, `.pem`/`.key`/`.pfx` and SQLite database/WAL files) with the proposed changes applied into a restricted container (`--pull=never`, `--network=none`, `--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`, memory/CPU/PID limits, non-root user, 60 s timeout, 32 KB output limit). Test results appear on the task review card before approval. Your project folder remains unchanged until you approve. If Docker or the local image is unavailable, the task enters review with status `unavailable`.
 
 This is a **simulation-only** foundation for Pixel Forge's AI office. It has no network calls, actual AI execution, real quota measurements, provider credentials, UI, desktop shell or 3D office. Every output in its demo is explicitly fake. This is not yet production-ready.
 
@@ -85,7 +85,7 @@ Approved batches are recorded in a separate durable recovery database before fil
 
 Keep the main database and its `.recovery.sqlite3` companion together. Recovery handles process interruption and is itself resumable. It does not guarantee atomic filesystem transactions during power loss, protect against concurrent external writers, or remove every temporary staging file left by a hard crash. Retained original contents support manual recovery if storage is damaged.
 
-On the standalone coding page, generate a proposal, enter test arguments as a JSON array, then choose **Run or re-run isolated tests**. Results remain visible before approval and are stored per proposal. Test success does not apply changes. The installed local `python:3.12-slim` image must contain the dependencies your test command needs. The runner does not download images or install dependencies automatically.
+On the standalone coding page, generate a proposal, enter test arguments as a JSON array and an optional local Docker test image, then choose **Run or re-run isolated tests**. Use **Load saved proposals** to browse and reopen persisted proposals with their diffs and test histories across restarts. Results remain visible before approval and are stored per proposal. Test success does not apply changes. The selected local image must contain `python` and the dependencies your test command needs. The runner does not download images or install dependencies automatically.
 
 ## Codex employees
 

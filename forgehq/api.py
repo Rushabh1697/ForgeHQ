@@ -62,6 +62,7 @@ class TaskInput(Input):
     file: Detail | None = None
     model: Text | None = None
     test_command: list[Annotated[str, StringConstraints(max_length=1000)]] | None = None
+    test_image: Text | None = None
 
 
 class QuotaInput(Input):
@@ -191,7 +192,10 @@ def create_app(database: str | Path, token: str) -> FastAPI:
     coding = CodingService(database)
     with closing(sqlite3.connect(database)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS task_coding (task TEXT PRIMARY KEY, folder TEXT, file TEXT, model TEXT, review TEXT, attempt TEXT)")
-        db.execute('CREATE TABLE IF NOT EXISTS coding_test_config (task TEXT PRIMARY KEY, command TEXT)')
+        db.execute('CREATE TABLE IF NOT EXISTS coding_test_config (task TEXT PRIMARY KEY, command TEXT, image TEXT)')
+        columns = {row[1] for row in db.execute('PRAGMA table_info(coding_test_config)').fetchall()}
+        if 'image' not in columns:
+            db.execute('ALTER TABLE coding_test_config ADD COLUMN image TEXT')
         db.execute('CREATE TABLE IF NOT EXISTS coding_test_results (review TEXT PRIMARY KEY, result TEXT)')
     jobs = set()
     jobs_lock = threading.Lock()
@@ -210,11 +214,14 @@ def create_app(database: str | Path, token: str) -> FastAPI:
                 review = coding.propose(config['folder'], config['file'], dispatch['title'] + '\n' + dispatch['criteria'], config['model'])
                 token.check()
                 with closing(sqlite3.connect(database)) as db:
-                    test_config = db.execute('SELECT command FROM coding_test_config WHERE task=?', (task,)).fetchone()
+                    test_config = db.execute('SELECT command, image FROM coding_test_config WHERE task=?', (task,)).fetchone()
                 if test_config:
                     from .project_tests import run_tests
                     try:
-                        test_result = run_tests(database, review['id'], json.loads(test_config[0]), cancel_event=token.event)
+                        kwargs = {'cancel_event': token.event}
+                        if test_config[1]:
+                            kwargs['image'] = test_config[1]
+                        test_result = run_tests(database, review['id'], json.loads(test_config[0]), **kwargs)
                     except Exception as error:
                         test_result = {'status': 'unavailable', 'output': str(error)}
                     token.check()
@@ -248,14 +255,96 @@ def create_app(database: str | Path, token: str) -> FastAPI:
         model: str
 
     class ProposalTestInput(Input):
-        command: list[Text] = Field(min_length=1, max_length=30)
+        command: list[Annotated[str, StringConstraints(max_length=1000)]] = Field(min_length=1, max_length=30)
+        image: Text | None = None
 
     with closing(sqlite3.connect(database)) as db, db:
         db.execute('CREATE TABLE IF NOT EXISTS proposal_test_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, review TEXT, result TEXT, at TEXT DEFAULT CURRENT_TIMESTAMP)')
 
+    def proposal_files(db: sqlite3.Connection, review_id: str, fallback_row) -> list[dict]:
+        rows = db.execute('SELECT name,before,after FROM coding_files WHERE review=? ORDER BY name', (review_id,)).fetchall()
+        if not rows:
+            rows = [fallback_row]
+        return [
+            {'name': name, 'operation': 'create' if before is None else 'delete' if after is None else 'edit'}
+            for name, before, after in rows
+        ]
+
+    @router.get('/coding/test-images')
+    def coding_test_images():
+        from .project_tests import list_local_images
+        return list_local_images()
+
+    @router.get('/coding/proposals')
+    def list_proposals():
+        with closing(sqlite3.connect(database)) as db:
+            rows = db.execute(
+                """
+                SELECT r.id, r.folder, r.name, r.before, r.after, r.status
+                FROM coding_reviews r
+                WHERE NOT EXISTS (SELECT 1 FROM task_coding tc WHERE tc.review = r.id)
+                ORDER BY r.rowid DESC
+                LIMIT 50
+                """
+            ).fetchall()
+            items = []
+            for review_id, folder, name, before, after, status in rows:
+                runs = db.execute(
+                    'SELECT result FROM proposal_test_runs WHERE review=? ORDER BY id DESC',
+                    (review_id,),
+                ).fetchall()
+                last_status = json.loads(runs[0][0]).get('status') if runs else None
+                items.append({
+                    'id': review_id,
+                    'folder': folder,
+                    'status': status,
+                    'files': proposal_files(db, review_id, (name, before, after)),
+                    'interrupted': coding.interrupted(review_id, db),
+                    'test_count': len(runs),
+                    'last_test_status': last_status,
+                })
+            return items
+
+    @router.get('/coding/proposals/{review_id}')
+    def get_proposal(review_id: Identifier):
+        with closing(sqlite3.connect(database)) as db:
+            row = db.execute(
+                'SELECT id, folder, name, before, after, status FROM coding_reviews WHERE id=?',
+                (review_id,),
+            ).fetchone()
+            if not row:
+                raise HTTPException(404, 'Proposal not found')
+            _, folder, name, before, after, status = row
+            office_task = bool(db.execute('SELECT 1 FROM task_coding WHERE review=?', (review_id,)).fetchone())
+            if office_task:
+                saved = db.execute('SELECT result FROM coding_test_results WHERE review=?', (review_id,)).fetchone()
+                tests = [json.loads(saved[0])] if saved else []
+            else:
+                runs = db.execute(
+                    'SELECT id, result, at FROM proposal_test_runs WHERE review=? ORDER BY id DESC LIMIT 20',
+                    (review_id,),
+                ).fetchall()
+                tests = [dict(run_id=run_id, at=at, **json.loads(result)) for run_id, result, at in runs]
+            return {
+                'id': review_id,
+                'folder': folder,
+                'status': status,
+                'diff': coding.diff(review_id, db),
+                'files': proposal_files(db, review_id, (name, before, after)),
+                'interrupted': coding.interrupted(review_id, db),
+                'office_task': office_task,
+                'tests': tests,
+                'simulation': False,
+            }
+
     @router.post('/coding/proposals/{review_id}/tests')
     def test_proposal(review_id: Identifier, body: ProposalTestInput):
-        from .project_tests import run_tests, validate_command
+        from .project_tests import run_tests, validate_command, validate_image
+        try:
+            validate_command(body.command)
+            selected_image = validate_image(body.image)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
         with coding.lock:
             with closing(sqlite3.connect(database)) as db:
                 row = db.execute('SELECT status FROM coding_reviews WHERE id=?', (review_id,)).fetchone()
@@ -266,8 +355,7 @@ def create_app(database: str | Path, token: str) -> FastAPI:
                 if db.execute('SELECT 1 FROM task_coding WHERE review=?', (review_id,)).fetchone():
                     raise HTTPException(409, 'Office task tests are managed by the scheduler')
             try:
-                validate_command(body.command)
-                result = run_tests(database, review_id, body.command)
+                result = run_tests(database, review_id, body.command, image=selected_image)
             except ValueError as error:
                 raise HTTPException(409, str(error)) from error
         with closing(sqlite3.connect(database)) as db, db:
@@ -335,9 +423,11 @@ def create_app(database: str | Path, token: str) -> FastAPI:
             config = engine.db.execute('SELECT * FROM task_coding WHERE task=?', (task['id'],)).fetchone()
             if config:
                 task['coding'] = dict(config)
-                test_config = engine.db.execute('SELECT command FROM coding_test_config WHERE task=?', (task['id'],)).fetchone()
+                test_config = engine.db.execute('SELECT command, image FROM coding_test_config WHERE task=?', (task['id'],)).fetchone()
                 if test_config:
                     task['coding']['test_command'] = json.loads(test_config[0])
+                    if test_config[1]:
+                        task['coding']['test_image'] = test_config[1]
                 if config['review']:
                     task['diff'] = coding.diff(config['review'], engine.db)
                     task['recovery'] = coding.interrupted(config['review'], engine.db)
@@ -428,6 +518,7 @@ def create_app(database: str | Path, token: str) -> FastAPI:
         def action(engine):
             data = body.model_dump()
             test_command = data.pop('test_command')
+            test_image = data.pop('test_image')
             folder, file, model = (data.pop(key) for key in ('folder', 'file', 'model'))
             if any((folder, file, model)):
                 from .coding import selections
@@ -440,15 +531,21 @@ def create_app(database: str | Path, token: str) -> FastAPI:
             task = engine.add_task(project_id, **data)
             if folder:
                 engine.db.execute('INSERT INTO task_coding(task,folder,file,model) VALUES(?,?,?,?)', (task, folder, file, model))
+            if test_image is not None:
+                if not folder:
+                    raise HTTPException(400, 'Tests require a coding task')
+                if test_command is None:
+                    raise HTTPException(400, 'Provide a test command with the test image')
             if test_command is not None:
                 if not folder:
                     raise HTTPException(400, 'Tests require a coding task')
-                from .project_tests import validate_command
+                from .project_tests import validate_command, validate_image
                 try:
                     validate_command(test_command)
+                    validated_image = validate_image(test_image) if test_image is not None else None
                 except ValueError as error:
                     raise HTTPException(400, str(error)) from error
-                engine.db.execute('INSERT INTO coding_test_config VALUES(?,?)', (task, json.dumps(test_command)))
+                engine.db.execute('INSERT INTO coding_test_config(task,command,image) VALUES(?,?,?)', (task, json.dumps(test_command), validated_image))
             return {'task_id': task}
         return mutate(
             request, action,

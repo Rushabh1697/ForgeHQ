@@ -8,7 +8,7 @@
   <script type="importmap">
     {"imports":{"three":"/office-three/build/three.module.js","three/addons/":"/office-three/addons/"}}
   </script>
-  <script type="module" src="/dashboard/dashboard.mjs?v=fh016-cancel"></script>
+  <script type="module" src="/dashboard/dashboard.mjs?v=fh021-proposals-images"></script>
 </head>
 <body>
   <a href="/coding" style="position:fixed;bottom:12px;left:24px;z-index:10">Work on a local project</a>
@@ -102,6 +102,8 @@
             <label>Project folder <input name="folder" placeholder="C:\projects\app"></label>
             <label>Files within folder, one per line. Prefix + for create or - for delete <textarea name="file" placeholder="src/main.py&#10;+ src/new.py&#10;- src/old.py"></textarea></label>
             <label>Test command as JSON arguments (optional)<input name="test_command" placeholder='["python","-m","unittest","discover"]'></label>
+            <label>Local Docker test image (optional)<input name="test_image" list="test-image-options" placeholder="python:3.12-slim"></label>
+            <datalist id="test-image-options"><option value="python:3.12-slim"></option></datalist>
             <label>Coding adapter <select name="adapter"><option value="ollama">Local Ollama</option><option value="codex">Codex CLI</option><option value="antigravity">Antigravity CLI</option></select></label>
 <p>CLI adapters send selected file contents and instructions through your signed-in provider account. Changes still require approval.</p>
 <label>Model (optional for CLI adapters) <input name="model" placeholder="qwen3.5:4b"></label>
