@@ -1,6 +1,30 @@
 const el = id => document.getElementById(id);
 try { el('session').value = sessionStorage.getItem('forgehq-session') || ''; } catch {}
 let proposal;
+el('load-recovery').onclick = () => busy(async () => {
+  const response = await fetch('/coding/recovery', {headers: {Authorization: 'Bearer ' + el('session').value}});
+  if (!response.ok) throw new Error('Connect your local session first');
+  const reviews = await response.json();
+  el('recoveries').replaceChildren();
+  for (const review of reviews) {
+    const block = document.createElement('section');
+    const diff = document.createElement('pre');
+    diff.textContent = review.diff;
+    block.append(diff);
+    for (const approve of [false, true]) {
+      const button = document.createElement('button');
+      button.textContent = approve ? 'Approve recovery and complete' : 'Restore originals';
+      button.onclick = () => busy(async () => {
+        const result = await call('/coding/proposals/' + review.id + '/recover', {approve});
+        el('status').textContent = result.status;
+        block.remove();
+      });
+      block.append(button);
+    }
+    el('recoveries').append(block);
+  }
+  el('status').textContent = reviews.length ? 'Review interrupted changes below. Office tasks must be recovered from the office dashboard.' : 'No interrupted changes found.';
+});
 async function call(url, body) {
   const response = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer ' + el('session').value}, body:JSON.stringify(body)});
   const result = await response.json();

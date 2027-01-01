@@ -11,6 +11,14 @@ import uuid
 from urllib.request import Request, build_opener, ProxyHandler
 
 
+def publish_new(source, target):
+    # Windows rename fails if the target exists and leaves no second hard link.
+    if os.name == 'nt':
+        os.rename(source, target)
+    else:
+        os.link(source, target)
+
+
 class OllamaAdapter:
     def generate(self, model, instruction, name, original):
         opener = build_opener(ProxyHandler({}))
@@ -72,6 +80,9 @@ def selections(folder, value):
 class CodingService:
     def __init__(self, database, adapter=None):
         self.database = database
+        self.journal = str(database) + ".recovery.sqlite3"
+        with closing(sqlite3.connect(self.journal)) as journal, journal:
+            journal.execute("CREATE TABLE IF NOT EXISTS recovery (id TEXT PRIMARY KEY, folder TEXT, files TEXT, direction TEXT)")
         self.adapter = adapter or OllamaAdapter()
         self.lock = threading.Lock()
         with closing(sqlite3.connect(database)) as db, db:
@@ -117,6 +128,8 @@ class CodingService:
     def decide(self, ident, approve, connection=None):
         with self.lock, (nullcontext(connection) if connection is not None else closing(sqlite3.connect(self.database))) as db, (nullcontext() if connection is not None else db):
             row = db.execute('SELECT folder,name,before,after,status FROM coding_reviews WHERE id=?', (ident,)).fetchone()
+            if self.interrupted(ident):
+                raise ValueError('Interrupted application requires recovery first')
             if not row or row[4] != 'pending':
                 raise ValueError('Review is missing or already resolved')
             folder, name, before, after, _ = row
@@ -125,11 +138,14 @@ class CodingService:
                 files = [(selected_file(folder, item, create=old is None), old, new) for item, old, new in rows]
                 if any(path.read_bytes() != old for path, old, new in files if old is not None):
                     raise ValueError('A file changed since review. Generate a new proposal.')
+                self.record(ident, folder, rows, 'finish')
                 staged, backups, applied = [], [], []
                 def stage(path, content):
                     fd, temporary = tempfile.mkstemp(dir=path.parent)
                     with os.fdopen(fd, 'wb') as stream:
                         stream.write(content)
+                        stream.flush()
+                        os.fsync(stream.fileno())
                     if path.exists():
                         os.chmod(temporary, path.stat().st_mode)
                     return temporary
@@ -139,7 +155,7 @@ class CodingService:
                         backups.append(stage(path, old) if old is not None else None)
                     for index, (path, old, new) in enumerate(files):
                         if old is None:
-                            os.link(staged[index], path)  # Exclusive creation, never overwrite a newly appeared file.
+                            publish_new(staged[index], path)  # Exclusive creation, never overwrite a newly appeared file.
                         elif new is None:
                             path.unlink()
                         else:
@@ -159,3 +175,62 @@ class CodingService:
             status = 'applied' if approve else 'rejected'
             db.execute('UPDATE coding_reviews SET status=? WHERE id=?', (status, ident))
             return dict(status=status, simulation=False)
+
+    def record(self, ident, folder, rows, direction):
+        data = json.dumps([(name, old.hex() if old is not None else None, new.hex() if new is not None else None) for name, old, new in rows])
+        with closing(sqlite3.connect(self.journal)) as db, db:
+            db.execute('INSERT OR REPLACE INTO recovery VALUES(?,?,?,?)', (ident, folder, data, direction))
+
+    def interrupted(self, ident, connection=None):
+        with closing(sqlite3.connect(self.journal)) as journal:
+            entry = journal.execute('SELECT direction FROM recovery WHERE id=?', (ident,)).fetchone()
+        if not entry or entry[0] == 'restored':
+            return False
+        with (nullcontext(connection) if connection is not None else closing(sqlite3.connect(self.database))) as db:
+            row = db.execute('SELECT status FROM coding_reviews WHERE id=?', (ident,)).fetchone()
+        return bool(row and row[0] != 'applied')
+
+    def recover(self, ident, direction, connection=None):
+        if direction not in ('finish', 'restore'):
+            raise ValueError('Choose finish or restore')
+        with self.lock, (nullcontext(connection) if connection is not None else closing(sqlite3.connect(self.database))) as db, (nullcontext() if connection is not None else db):
+            if not self.interrupted(ident, db):
+                raise ValueError('No interrupted application for this review')
+            with closing(sqlite3.connect(self.journal)) as journal:
+                row = journal.execute('SELECT folder,files FROM recovery WHERE id=?', (ident,)).fetchone()
+            folder, data = row
+            rows = [(name, bytes.fromhex(old) if old is not None else None, bytes.fromhex(new) if new is not None else None) for name, old, new in json.loads(data)]
+            files = []
+            for name, old, new in rows:
+                candidate = Path(folder) / name
+                path = selected_file(folder, name, create=not candidate.exists())
+                current = path.read_bytes() if path.exists() else None
+                if current not in (old, new):
+                    raise ValueError('Recovery conflict in ' + name + '. Preserve your external edits before recovery.')
+                files.append((path, current, new if direction == 'finish' else old))
+            self.record(ident, folder, rows, direction)
+            for path, current, desired in files:
+                if current == desired:
+                    continue
+                if desired is None:
+                    path.unlink()
+                    continue
+                fd, temporary = tempfile.mkstemp(dir=path.parent)
+                try:
+                    with os.fdopen(fd, 'wb') as stream:
+                        stream.write(desired)
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    if path.exists():
+                        os.chmod(temporary, path.stat().st_mode)
+                        os.replace(temporary, path)
+                    else:
+                        publish_new(temporary, path)
+                finally:
+                    if os.path.exists(temporary):
+                        os.unlink(temporary)
+            db.execute('UPDATE coding_reviews SET status=? WHERE id=?', ('applied' if direction == 'finish' else 'pending', ident))
+            if direction == 'restore':
+                with closing(sqlite3.connect(self.journal)) as journal, journal:
+                    journal.execute("UPDATE recovery SET direction='restored' WHERE id=?", (ident,))
+            return dict(status='applied' if direction == 'finish' else 'restored', simulation=False)

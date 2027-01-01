@@ -10,6 +10,81 @@ class Adapter:
 
 
 class CodingTests(unittest.TestCase):
+    def interrupted_review(self):
+        from unittest.mock import Mock, patch
+        import os
+        other = self.root / 'other.py'
+        other.write_text('second')
+        self.service.adapter = Mock()
+        self.service.adapter.generate.return_value = {'app.py': 'changed', 'other.py': 'changed second'}
+        review = self.service.propose(str(self.root), 'app.py\nother.py', 'Edit', 'test')
+        replace = os.replace
+        calls = 0
+        def crash(source, target):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise SystemExit('simulated process interruption')
+            return replace(source, target)
+        with patch('forgehq.coding.os.replace', side_effect=crash):
+            with self.assertRaises(SystemExit):
+                self.service.decide(review['id'], True)
+        self.service = CodingService(self.root / 'reviews.sqlite', Adapter())
+        self.assertTrue(self.service.interrupted(review['id']))
+        return review
+
+    def test_recovery_completes_after_restart(self):
+        review = self.interrupted_review()
+        self.service.recover(review['id'], 'finish')
+        self.assertEqual(self.file.read_text(), 'changed')
+        self.assertEqual((self.root / 'other.py').read_text(), 'changed second')
+        self.assertFalse(self.service.interrupted(review['id']))
+
+    def test_recovery_restores_and_requires_new_approval(self):
+        review = self.interrupted_review()
+        self.service.recover(review['id'], 'restore')
+        self.assertIn('return 1', self.file.read_text())
+        self.assertEqual((self.root / 'other.py').read_text(), 'second')
+        self.assertFalse(self.service.interrupted(review['id']))
+        self.service.decide(review['id'], True)
+        self.assertEqual(self.file.read_text(), 'changed')
+
+    def test_recovery_preserves_external_edits(self):
+        review = self.interrupted_review()
+        self.file.write_text('external edit')
+        with self.assertRaises(ValueError):
+            self.service.recover(review['id'], 'finish')
+        self.assertEqual(self.file.read_text(), 'external edit')
+        self.assertEqual((self.root / 'other.py').read_text(), 'second')
+
+    def test_pending_proposal_cannot_recover_without_approval(self):
+        review = self.propose()
+        with self.assertRaises(ValueError):
+            self.service.recover(review['id'], 'finish')
+
+    def test_hard_process_exit_after_replace(self):
+        import subprocess
+        import sys
+        review = self.propose()
+        script = '''
+import os, sys
+from unittest.mock import patch
+from forgehq.coding import CodingService
+service = CodingService(sys.argv[1])
+replace = os.replace
+def crash(source, target):
+    replace(source, target)
+    os._exit(17)
+with patch('forgehq.coding.os.replace', side_effect=crash):
+    service.decide(sys.argv[2], True)
+'''
+        result = subprocess.run([sys.executable, '-B', '-c', script, str(self.root / 'reviews.sqlite'), review['id']])
+        self.assertEqual(result.returncode, 17)
+        service = CodingService(self.root / 'reviews.sqlite')
+        self.assertTrue(service.interrupted(review['id']))
+        service.recover(review['id'], 'restore')
+        self.assertIn('return 1', self.file.read_text())
+
     def mixed_review(self):
         from unittest.mock import Mock
         self.service.adapter = Mock()
@@ -38,7 +113,7 @@ class CodingTests(unittest.TestCase):
         from unittest.mock import patch
         review = self.mixed_review()
         before = self.file.read_bytes()
-        with patch('forgehq.coding.os.link', side_effect=OSError('create failed')):
+        with patch('forgehq.coding.publish_new', side_effect=OSError('create failed')):
             with self.assertRaises(OSError):
                 self.service.decide(review['id'], True)
         self.assertEqual(self.file.read_bytes(), before)

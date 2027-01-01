@@ -74,3 +74,9 @@ The service also exposes its [OpenAPI schema](http://127.0.0.1:8000/openapi.json
 Run the Python suite with `.\.venv\Scripts\python.exe -B -m unittest discover -s tests -v`. After installing Three.js, run `node --test tests/navigation.test.mjs` to check route connectivity and clearance against the GLB models.
 
 For coding tasks, use a plain path to edit, `+ src/new.py` to create, or `- src/old.py` to delete. Include a space after the prefix. Each create/delete operation is labeled in the review, including empty files. Creation requires an absent target and an existing parent folder. Deletion requires an existing file whose contents still match the reviewed original. Models must return exactly the requested paths and operation types. Approval covers the entire batch. Originals of deleted files remain in the local review database for recovery.
+
+## Interrupted changes
+
+Approved batches are recorded in a separate durable recovery database before file writes. After restarting, interrupted office tasks display **Restore original files** and **Approve recovery and complete**, alongside the reviewed diff. The standalone coding page has **Find interrupted changes**. Recovery never starts automatically and checks the full batch before writing. If a file differs from both its original and proposed content, resolve that conflict manually first. Restore returns the proposal to pending review. Completing recovery marks the proposal applied and completes its office task.
+
+Keep the main database and its `.recovery.sqlite3` companion together. Recovery handles process interruption and is itself resumable. It does not guarantee atomic filesystem transactions during power loss, protect against concurrent external writers, or remove every temporary staging file left by a hard crash. Retained original contents support manual recovery if storage is damaged.

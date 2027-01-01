@@ -246,6 +246,22 @@ def create_app(database: str | Path, token: str) -> FastAPI:
         except ValueError as error:
             raise HTTPException(409, str(error)) from error
 
+    @router.get('/coding/recovery')
+    def recovery_list():
+        with closing(sqlite3.connect(database)) as db:
+            rows = db.execute("SELECT id FROM coding_reviews WHERE status='pending'").fetchall()
+            return [{'id': row[0], 'diff': coding.diff(row[0])} for row in rows if coding.interrupted(row[0])]
+
+    @router.post('/coding/proposals/{review_id}/recover')
+    def recover_proposal(review_id: str, body: CodingDecision):
+        with closing(sqlite3.connect(database)) as db:
+            if db.execute('SELECT 1 FROM task_coding WHERE review=?', (review_id,)).fetchone():
+                raise HTTPException(409, 'Recover this proposal from its office task')
+        try:
+            return coding.recover(review_id, 'finish' if body.approve else 'restore')
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from error
+
     def require_project(engine: Engine, project_id: str) -> None:
         try:
             engine.project(project_id)
@@ -260,6 +276,7 @@ def create_app(database: str | Path, token: str) -> FastAPI:
                 task['coding'] = dict(config)
                 if config['review']:
                     task['diff'] = coding.diff(config['review'], engine.db)
+                    task['recovery'] = coding.interrupted(config['review'], engine.db)
         state["cursor"] = engine.event_cursor(project_id)
         return state
 
@@ -426,6 +443,28 @@ def create_app(database: str | Path, token: str) -> FastAPI:
             return {"state": "completed"}
 
         return mutate(request, action, project_id=project_id)
+
+    class RecoveryInput(Input):
+        direction: Literal['finish', 'restore']
+
+    @router.post('/projects/{project_id}/tasks/{task_id}/recover')
+    def recover_task(request: Request, project_id: Identifier, task_id: Identifier, body: RecoveryInput):
+        def action(engine):
+            task = engine.task(project_id, task_id)
+            config = engine.db.execute('SELECT review FROM task_coding WHERE task=?', (task_id,)).fetchone()
+            if not config or not config['review'] or task['state'] != 'reviewing':
+                raise HTTPException(409, 'Task is not awaiting recovery')
+            if body.direction == 'finish' and engine.project(project_id)['paused']:
+                raise HTTPException(409, 'Resume the project before completing changes')
+            try:
+                result = coding.recover(config['review'], body.direction, engine.db)
+            except ValueError as error:
+                raise HTTPException(409, str(error)) from error
+            if body.direction == 'finish':
+                engine.accept(project_id, task_id)
+            engine.event(project_id, 'coding.recovered', task_id, direction=body.direction, simulation=False)
+            return result
+        return mutate(request, action, project_id=project_id, body=body)
 
     @router.post("/projects/{project_id}/tasks/{task_id}/cancel")
     def cancel(request: Request, project_id: Identifier, task_id: Identifier):

@@ -165,11 +165,17 @@ function render(state) {
       }));
     }
     if (task.coding) item.append(element("div", "Local model · " + task.coding.model + " · " + task.coding.file));
-    if (task.state === "reviewing") {
+    if (task.recovery) {
+      item.append(element("p", "Application interrupted. Review the diff, then restore originals or complete the approved changes."));
+      item.append(element("pre", task.diff));
+      item.append(taskButton("Restore original files", taskPath + "/recover", {direction: "restore"}));
+      item.append(taskButton("Approve recovery and complete", taskPath + "/recover", {direction: "finish"}));
+    }
+    if (task.state === "reviewing" && !task.recovery) {
       if (task.coding) item.append(element("pre", task.diff || "No file changes proposed."));
       item.append(taskButton(task.coding ? "Approve and apply changes" : "Accept result", taskPath + "/accept"));
     }
-    if (!["completed", "cancelled", "failed"].includes(task.state)) item.append(taskButton("Cancel task", taskPath + "/cancel"));
+    if (!task.recovery && !["completed", "cancelled", "failed"].includes(task.state)) item.append(taskButton("Cancel task", taskPath + "/cancel"));
     list.append(item);
   }
 }
