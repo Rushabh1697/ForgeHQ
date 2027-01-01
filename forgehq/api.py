@@ -247,6 +247,42 @@ def create_app(database: str | Path, token: str) -> FastAPI:
         instruction: str
         model: str
 
+    class ProposalTestInput(Input):
+        command: list[Text] = Field(min_length=1, max_length=30)
+
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute('CREATE TABLE IF NOT EXISTS proposal_test_runs (id INTEGER PRIMARY KEY AUTOINCREMENT, review TEXT, result TEXT, at TEXT DEFAULT CURRENT_TIMESTAMP)')
+
+    @router.post('/coding/proposals/{review_id}/tests')
+    def test_proposal(review_id: Identifier, body: ProposalTestInput):
+        from .project_tests import run_tests, validate_command
+        with coding.lock:
+            with closing(sqlite3.connect(database)) as db:
+                row = db.execute('SELECT status FROM coding_reviews WHERE id=?', (review_id,)).fetchone()
+                if not row:
+                    raise HTTPException(404, 'Proposal not found')
+                if row[0] != 'pending' or coding.interrupted(review_id):
+                    raise HTTPException(409, 'Tests require a pending proposal without interrupted changes')
+                if db.execute('SELECT 1 FROM task_coding WHERE review=?', (review_id,)).fetchone():
+                    raise HTTPException(409, 'Office task tests are managed by the scheduler')
+            try:
+                validate_command(body.command)
+                result = run_tests(database, review_id, body.command)
+            except ValueError as error:
+                raise HTTPException(409, str(error)) from error
+        with closing(sqlite3.connect(database)) as db, db:
+            cursor = db.execute('INSERT INTO proposal_test_runs(review,result) VALUES(?,?)', (review_id, json.dumps(result)))
+            result['run_id'] = cursor.lastrowid
+        return result
+
+    @router.get('/coding/proposals/{review_id}/tests')
+    def proposal_test_history(review_id: Identifier):
+        with closing(sqlite3.connect(database)) as db:
+            if not db.execute('SELECT 1 FROM coding_reviews WHERE id=?', (review_id,)).fetchone():
+                raise HTTPException(404, 'Proposal not found')
+            rows = db.execute('SELECT id,result,at FROM proposal_test_runs WHERE review=? ORDER BY id DESC LIMIT 20', (review_id,)).fetchall()
+            return [dict(run_id=row[0], at=row[2], **json.loads(row[1])) for row in rows]
+
     class CodingDecision(BaseModel):
         approve: bool
 

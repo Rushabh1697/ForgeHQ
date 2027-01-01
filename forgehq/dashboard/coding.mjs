@@ -1,6 +1,16 @@
 const el = id => document.getElementById(id);
 try { el('session').value = sessionStorage.getItem('forgehq-session') || ''; } catch {}
 let proposal;
+el('run-tests').onclick = () => busy(async () => {
+  let command;
+  try { command = JSON.parse(el('test-command').value); } catch { throw new Error('Enter test arguments as a JSON array'); }
+  if (!Array.isArray(command) || !command.length || command.some(arg => typeof arg !== 'string')) throw new Error('Enter a nonempty array of string arguments');
+  el('status').textContent = 'Running tests on the proposed changes. Your project is unchanged.';
+  const result = await call('/coding/proposals/' + proposal.id + '/tests', {command});
+  const text = 'Run ' + result.run_id + ' · ' + result.status + '\n' + JSON.stringify(command) + '\n' + (result.output || '') + '\n' + (result.note || '');
+  el('test-results').textContent = text + '\n\n' + el('test-results').textContent;
+  el('status').textContent = 'Tests ' + result.status + '. Review results and changes before approval.';
+});
 el('load-recovery').onclick = () => busy(async () => {
   const response = await fetch('/coding/recovery', {headers: {Authorization: 'Bearer ' + el('session').value}});
   if (!response.ok) throw new Error('Connect your local session first');
@@ -40,6 +50,7 @@ el('coding-form').onsubmit = event => {
   event.preventDefault();
   busy(async () => {
     el('review').hidden = true;
+    el('test-results').textContent = '';
     el('status').textContent = 'Generating a proposal. Your file is unchanged.';
     proposal = await call('/coding/proposals', Object.fromEntries(new FormData(event.target)));
     el('diff').textContent = proposal.diff || 'No changes proposed.';

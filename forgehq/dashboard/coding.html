@@ -12,5 +12,10 @@
 <button>Generate proposed change</button></form>
 <button id="load-recovery" type="button">Find interrupted changes</button><div id="recoveries"></div>
 <p id="status" role="status"></p><pre id="diff" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
-<div id="review" hidden><button id="approve">Approve and apply to file</button> <button id="reject">Reject</button></div>
+<div id="review" hidden>
+<label>Test command as JSON arguments <input id="test-command" value='["python","-m","unittest","discover"]'></label>
+<p>Tests run on a copied proposal in Docker. Results do not apply changes. Dependencies must already exist in the local Python test image.</p>
+<button id="run-tests" type="button">Run or re-run isolated tests</button>
+<pre id="test-results" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+<button id="approve">Approve and apply changes</button> <button id="reject">Reject</button></div>
 </main><script type="module" src="/dashboard/coding.mjs"></script></body></html>

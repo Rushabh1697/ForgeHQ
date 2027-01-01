@@ -3,6 +3,7 @@ from contextlib import closing, contextmanager, nullcontext
 import difflib
 import http.client
 import json
+import queue
 import os
 from pathlib import Path
 import socket
@@ -107,18 +108,31 @@ class OllamaAdapter:
         state: dict[str, object] = {'sock': None, 'response': None}
 
         def close():
-            _close_connection(conn, state['sock'], state['response'])
+            # Do not close a buffered response from another thread: its read
+            # lock can block the caller. Shutdown wakes the owning reader.
+            response_socket = getattr(getattr(getattr(state['response'], 'fp', None), 'raw', None), '_sock', None)
+            for target in (response_socket, state['sock'], getattr(conn, 'sock', None), state.get('original')):
+                if target is not None:
+                    try:
+                        target.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
 
         if token is not None:
             token.on_cancel(close)
         try:
             conn.connect()
-            state['sock'] = conn.sock
+            state['original'] = conn.sock
+            # Keep a descriptor for cancellation even when HTTP/1.0 transfers
+            # ownership of the original socket to the buffered response.
+            state['sock'] = conn.sock.dup()
             if token is not None:
                 token.check()
             conn.request(method, path, body=body, headers=headers)
             response = conn.getresponse()
             state['response'] = response
+            if token is not None:
+                token.check()
             if response.status >= 400:
                 detail = response.read(4096).decode('utf-8', errors='replace')
                 raise ValueError(f'Ollama returned HTTP {response.status}: {detail}')
@@ -129,6 +143,22 @@ class OllamaAdapter:
                 if token is not None:
                     token.check()
                 return json.loads(raw)
+            lines = queue.Queue()
+            def read_lines():
+                try:
+                    size = 0
+                    while size <= 2_000_000:
+                        line = response.readline(2_000_001 - size)
+                        lines.put(line)
+                        if not line:
+                            break
+                        size += len(line)
+                except Exception as error:
+                    lines.put(error)
+                finally:
+                    lines.put(b'')
+            reader = threading.Thread(target=read_lines, daemon=True)
+            reader.start()
             total = 0
             parts = []
             while True:
@@ -137,7 +167,12 @@ class OllamaAdapter:
                 remaining = 2_000_000 - total
                 if remaining <= 0:
                     raise ValueError('Oversized Ollama response')
-                line = response.readline(remaining + 1)
+                try:
+                    line = lines.get(timeout=0.1)
+                except queue.Empty:
+                    continue
+                if isinstance(line, Exception):
+                    raise line
                 if not line:
                     break
                 total += len(line)
@@ -166,13 +201,21 @@ class OllamaAdapter:
         finally:
             if token is not None:
                 token.remove_closer(close)
-            response = state['response']
-            if response is not None:
-                try:
-                    response.close()
-                except OSError:
-                    pass
-            conn.close()
+            def cleanup():
+                response = state['response']
+                if response is not None:
+                    try:
+                        response.close()
+                    except OSError:
+                        pass
+                conn.close()
+                if state['sock'] is not None:
+                    state['sock'].close()
+            if token is not None and token.is_set:
+                close()
+                threading.Thread(target=cleanup, daemon=True).start()
+            else:
+                cleanup()
 
     def generate(self, model, instruction, name, original):
         token = _current_token()

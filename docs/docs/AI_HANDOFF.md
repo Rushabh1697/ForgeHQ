@@ -71,7 +71,7 @@ Owner: Pixel Forge. ChatGPT is the default manager, Gemini handles high-volume r
 - Conservative reservations reduce corridor throughput. This remains simulation-only.
 
 ## Next task
-Add live provider adapter approval checks (Codex CLI / Antigravity CLI / local Ollama smoke verification) and extend isolated tests to the standalone `/coding` page with explicit test re-runs.
+Add live provider adapter approval checks (Codex CLI / Antigravity CLI / local Ollama smoke verification) and add project-specific dependency images and persisted proposal reopening. Standalone test re-runs are implemented in FH-017.
 
 ## Isolated project tests and in-flight cancellation (FH-015, FH-016)
 
@@ -120,3 +120,10 @@ Record date, task ID, changes/files, decisions, tests and results, outstanding r
 - Office review cards offer explicit restore/complete recovery. The standalone coding page can list interrupted changes. Recovery validates all paths and requires each current file to match the original or proposed state before any recovery write. Unknown edits fail closed. Restore returns the proposal to pending review; completion also completes the office task.
 - Tests cover resumable partial replacement, restore and reapproval, completion, conflicts, unapproved-proposal rejection, and a child process exiting immediately after replacement. All 53 Python tests and four Node tests passed, plus JavaScript syntax checks.
 - Keep the main database and recovery companion together. Process interruption is covered. Power-loss durability of filesystem directory metadata, storage corruption, concurrent external writers, and staging-file cleanup after hard termination remain limitations. Windows exclusive rename avoids dangling hard links for newly created files. Non-Windows creation retains the prior hard-link mechanism and may require manual handling of a hard crash between link and cleanup.
+
+## Standalone test review and takeover (FH-017)
+
+- Resumed from Antigravity commit 956bdb5 after confirming local main matched origin. Added explicit isolated test/re-run controls to the standalone coding page, authenticated test/history endpoints, and durable result history for pending proposals. Running tests never approves changes. Resolved or interrupted proposals are refused, and office reviews remain scheduler-managed.
+- Downloaded the official python:3.12-slim image with approval and verified actual Docker execution on disposable data. Proposed code passed as a non-root user, intentional failure was reported correctly, and original files were unchanged. No user project was modified.
+- Fixed a container cancellation race and blocking cross-thread closure of buffered Ollama responses. Socket cancellation now signals shutdown. Stream reading runs separately so Windows buffered reads cannot block the owner cancellation path. Deferred cleanup may last until the socket read terminates or times out; cancelled output cannot be applied.
+- Verification passed 66 Python tests, four Node tests, JavaScript syntax checks and the live container smoke checks. Provider adapters beyond local Ollama remain future work. Standalone tests currently use the fixed local Python image, have no network, and cannot install project dependencies. Approval remains an explicit owner decision even after failed tests.

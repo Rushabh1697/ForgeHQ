@@ -179,6 +179,9 @@ def run_tests(
                     break
                 try:
                     process.wait(timeout=min(0.1, remaining))
+                    if cancel_event is not None and cancel_event.is_set():
+                        cancelled = True
+                        process.kill()
                     break
                 except subprocess.TimeoutExpired:
                     continue
