@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>ForgeHQ local coding</title><link rel="stylesheet" href="/dashboard/style.css?v=fh022-folder-mode"></head>
+<html lang="en"><head><meta charset="utf-8"><title>ForgeHQ local coding</title><link rel="stylesheet" href="/dashboard/style.css?v=fh024-progress"></head>
 <body class="single-column"><main style="max-width:1000px;margin:auto;padding:32px">
 <a href="/">Back to office</a><h1>Work on a local project</h1>
 <p>Point ForgeHQ at a project folder and describe the change you want. The selected adapter scans safe project files and returns a reviewable multi-file proposal (edits, creates, and deletes). Nothing is written until you approve.</p>
@@ -16,6 +16,15 @@
 </details>
 <button>Generate proposed change</button></form>
 <p id="status" role="status"></p>
+<div id="progress-wrap" class="progress-wrap" hidden>
+  <div id="progress-bar" class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="240" aria-valuenow="0" aria-label="Request progress">
+    <div id="progress-fill" class="progress-fill"></div>
+  </div>
+  <div class="progress-meta">
+    <span id="progress-label">Working…</span>
+    <span id="progress-time">0:00</span>
+  </div>
+</div>
 <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
 <button id="load-proposals" type="button" class="secondary">Load saved proposals</button>
 <button id="load-recovery" type="button" class="secondary">Find interrupted changes</button>
@@ -33,4 +42,4 @@
 <button id="run-tests" type="button">Run or re-run isolated tests</button>
 <pre id="test-results" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
 <button id="approve">Approve and apply changes</button> <button id="reject" class="danger">Reject</button></div>
-</main><script type="module" src="/dashboard/coding.mjs?v=fh023-folders-errors"></script></body></html>
+</main><script type="module" src="/dashboard/coding.mjs?v=fh024-progress"></script></body></html>

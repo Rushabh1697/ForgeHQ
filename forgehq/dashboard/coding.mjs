@@ -49,10 +49,58 @@ function updateModelPlaceholder() {
 el('adapter').onchange = updateModelPlaceholder;
 updateModelPlaceholder();
 
+let progressTimer = null;
+
+function formatClock(seconds) {
+  const whole = Math.max(0, Math.floor(seconds));
+  return Math.floor(whole / 60) + ':' + String(whole % 60).padStart(2, '0');
+}
+
+function adapterTimeout(adapter) {
+  return adapter === 'ollama' ? 180 : 240;
+}
+
+function startProgress(label, timeoutSeconds) {
+  stopProgress();
+  const wrap = el('progress-wrap');
+  const bar = el('progress-bar');
+  const fill = el('progress-fill');
+  const text = el('progress-label');
+  const clock = el('progress-time');
+  const started = Date.now();
+  bar.setAttribute('aria-valuemax', String(timeoutSeconds));
+  text.textContent = label;
+  wrap.hidden = false;
+  const tick = () => {
+    const elapsed = (Date.now() - started) / 1000;
+    const remaining = Math.max(0, timeoutSeconds - elapsed);
+    const pct = Math.min(98, (elapsed / timeoutSeconds) * 100);
+    fill.style.width = pct.toFixed(1) + '%';
+    bar.setAttribute('aria-valuenow', String(Math.min(timeoutSeconds, Math.floor(elapsed))));
+    clock.textContent = remaining > 0
+      ? 'Elapsed ' + formatClock(elapsed) + ' · Timeout in ' + formatClock(remaining)
+      : 'Elapsed ' + formatClock(elapsed) + ' · Finishing…';
+  };
+  tick();
+  progressTimer = setInterval(tick, 250);
+}
+
+function stopProgress() {
+  if (progressTimer !== null) {
+    clearInterval(progressTimer);
+    progressTimer = null;
+  }
+  el('progress-wrap').hidden = true;
+  el('progress-fill').style.width = '0%';
+}
+
 async function busy(action) {
   document.querySelectorAll('button').forEach(b => b.disabled = true);
   try { await action(); } catch (error) { setStatus(error.message, 'error'); }
-  finally { document.querySelectorAll('button').forEach(b => b.disabled = false); }
+  finally {
+    stopProgress();
+    document.querySelectorAll('button').forEach(b => b.disabled = false);
+  }
 }
 
 async function loadImages(announce = false) {
@@ -122,13 +170,14 @@ el('run-tests').onclick = () => busy(async () => {
     throw new Error('Enter a nonempty array of string arguments');
   }
   const image = el('test-image').value.trim() || null;
-  el('status').textContent = 'Running tests on the proposed changes. Your project is unchanged.';
+  setStatus('Running tests on the proposed changes. Your project is unchanged.', 'info');
+  startProgress('Running isolated tests in Docker…', 60);
   const result = await call('/coding/proposals/' + proposal.id + '/tests', {command, image});
   const text = formatTestRun(result);
   el('test-results').textContent = el('test-results').textContent
     ? text + '\n\n' + el('test-results').textContent
     : text;
-  el('status').textContent = 'Tests ' + result.status + '. Review results and changes before approval.';
+  setStatus('Tests ' + result.status + '. Review results and changes before approval.', result.status === 'passed' ? 'ok' : 'info');
   loadProposals(false).catch(() => {});
 });
 
@@ -184,6 +233,7 @@ el('coding-form').onsubmit = event => {
     delete data.adapter;
     data.name = (data.name || '').trim();
     setStatus('Generating proposal with ' + label + '. Your project files are unchanged.', 'info');
+    startProgress('Waiting for ' + label + ' response…', adapterTimeout(chosenAdapter));
     proposal = await call('/coding/proposals', data);
     showSummary(proposal.summary || '');
     if (proposal.status === 'no_changes' || !proposal.id) {

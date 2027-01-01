@@ -14,6 +14,12 @@ h1{font-size:clamp(30px,5vw,48px);letter-spacing:-.045em;margin:4px 0}
 h2{font-size:18px;margin:0}
 #project-goal,.muted{color:var(--muted);margin:0}
 #notice{color:#ffcf95;min-height:1.5em;margin:12px 0}
+.progress-wrap{margin:10px 0 14px;display:grid;gap:6px}
+.progress-track{position:relative;height:8px;border-radius:999px;background:#10192a;border:1px solid var(--line);overflow:hidden}
+.progress-fill{height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,#4eb990,var(--accent),#4eb990);background-size:200% 100%;transition:width .25s linear;animation:progress-shimmer 1.8s linear infinite}
+.progress-meta{display:flex;justify-content:space-between;gap:12px;font-size:13px;color:var(--muted)}
+@keyframes progress-shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
+@media(prefers-reduced-motion:reduce){.progress-fill{animation:none;transition:none}}
 .toolbar{justify-content:flex-start;margin-bottom:16px}
 .overview{display:grid;grid-template-columns:minmax(0,3fr) minmax(210px,1fr);gap:16px}
 .panel{background:#152034;border:1px solid var(--line);border-radius:15px;margin-bottom:16px;min-width:0;overflow:hidden}
