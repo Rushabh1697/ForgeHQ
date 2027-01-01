@@ -49,3 +49,19 @@ class AntigravityTests(unittest.TestCase):
                 with self.assertRaises(CodingCancelled):
                     AntigravityAdapter().generate('antigravity', 'Edit', 'file', 'original')
                 launch.assert_not_called()
+
+    def test_project_mode_schema_and_response(self):
+        from forgehq.coding import PROJECT_MODE_NAME
+        payload = {'summary': 'Updated', 'changes': [{'path': 'a.py', 'operation': 'edit', 'content': 'after'}]}
+
+        def launch(args, **kwargs):
+            schema = json.loads(Path(args[args.index('--json-schema') + 1]).read_text(encoding='utf-8'))
+            self.assertIn('changes', schema['properties'])
+            prompt = json.loads(kwargs['stdin'].read())['message']['content']
+            self.assertIn('project_tree', prompt)
+            kwargs['stdout'].write((json.dumps({'event': 'result', 'result': {'status': 'SUCCESS', 'structured_output': payload}}) + '\n').encode())
+            return Mock(poll=Mock(return_value=0), returncode=0)
+
+        with patch('forgehq.antigravity_adapter.shutil.which', return_value='agy'), patch('forgehq.antigravity_adapter.subprocess.Popen', side_effect=launch):
+            result = AntigravityAdapter().generate('antigravity', 'Edit', PROJECT_MODE_NAME, {'tree': ['a.py'], 'files': {'a.py': 'before'}, 'omitted_count': 0})
+        self.assertEqual(result, payload)

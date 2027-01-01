@@ -2,6 +2,7 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;display:grid;grid-template-columns:245px minmax(0,1fr);min-height:100vh}
+body.single-column{display:block}
 .rail{background:#141e30;border-right:1px solid var(--line);padding:28px 22px}
 .brand{display:block;color:#f4f8ff;font-size:29px;font-weight:800;letter-spacing:-1.5px;text-decoration:none;margin-bottom:36px}
 .brand span{color:var(--accent)}

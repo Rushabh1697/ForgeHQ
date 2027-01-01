@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ForgeHQ · Dashboard</title>
-  <link rel="stylesheet" href="/dashboard/style.css">
+  <link rel="stylesheet" href="/dashboard/style.css?v=fh022-folder-mode">
   <script type="importmap">
     {"imports":{"three":"/office-three/build/three.module.js","three/addons/":"/office-three/addons/"}}
   </script>
-  <script type="module" src="/dashboard/dashboard.mjs?v=fh021-proposals-images"></script>
+  <script type="module" src="/dashboard/dashboard.mjs?v=fh022-folder-mode"></script>
 </head>
 <body>
   <a href="/coding" style="position:fixed;bottom:12px;left:24px;z-index:10">Work on a local project</a>
@@ -98,9 +98,9 @@
           <summary>Queue task</summary>
           <form id="task-form" class="inline-form">
             <fieldset><legend>Real local coding (optional)</legend>
-            <p>The employee uses this local model. Review is required before applying changes.</p>
+            <p>Provide a project folder and adapter. Leave specific files blank to work across the whole folder. Review is required before applying changes.</p>
             <label>Project folder <input name="folder" placeholder="C:\projects\app"></label>
-            <label>Files within folder, one per line. Prefix + for create or - for delete <textarea name="file" placeholder="src/main.py&#10;+ src/new.py&#10;- src/old.py"></textarea></label>
+            <label>Specific files (optional — leave blank for whole folder) <textarea name="file" placeholder="src/main.py&#10;+ src/new.py&#10;- src/old.py"></textarea></label>
             <label>Test command as JSON arguments (optional)<input name="test_command" placeholder='["python","-m","unittest","discover"]'></label>
             <label>Local Docker test image (optional)<input name="test_image" list="test-image-options" placeholder="python:3.12-slim"></label>
             <datalist id="test-image-options"><option value="python:3.12-slim"></option></datalist>

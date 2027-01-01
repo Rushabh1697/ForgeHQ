@@ -165,9 +165,10 @@ function render(state) {
       }));
     }
     if (task.coding) {
+      const scope = task.coding.file || "Whole folder";
       const testNote = Array.isArray(task.coding.test_command) ? " · Tests: " + JSON.stringify(task.coding.test_command) : "";
       const imageNote = task.coding.test_image ? " · Image: " + task.coding.test_image : "";
-      item.append(element("div", "Coding model · " + task.coding.model + " · " + task.coding.file + testNote + imageNote));
+      item.append(element("div", "Coding model · " + task.coding.model + " · " + scope + testNote + imageNote));
     }
     if (task.tests && task.tests.status !== "not requested") {
       const code = Number.isInteger(task.tests.exit_code) ? " (exit " + task.tests.exit_code + ")" : "";

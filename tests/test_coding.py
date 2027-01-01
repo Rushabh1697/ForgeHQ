@@ -365,3 +365,93 @@ with patch('forgehq.coding.os.replace', side_effect=crash):
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_whole_folder_scan_propose_apply_and_errors(self):
+        from unittest.mock import Mock
+        from forgehq.coding import PROJECT_MODE_NAME, adapter_label, scan_project
+
+        project = self.root / 'proj'
+        (project / 'src').mkdir(parents=True)
+        (project / 'node_modules' / 'pkg').mkdir(parents=True)
+        (project / '.git').mkdir()
+        (project / 'src' / 'app.py').write_bytes(b'print("hi")\n')
+        (project / 'src' / 'old.py').write_bytes(b'remove me\n')
+        (project / 'README.md').write_bytes(b'# Demo\n')
+        (project / 'node_modules' / 'pkg' / 'index.js').write_bytes(b'ignored')
+        (project / '.git' / 'config').write_bytes(b'secret')
+        (project / '.env').write_bytes(b'SECRET=1')
+        (project / 'package-lock.json').write_bytes(b'{}')
+        (project / 'logo.png').write_bytes(b'\x89PNG\x00\x01')
+
+        scanned = scan_project(project)
+        self.assertIn('README.md', scanned['files'])
+        self.assertIn('src/app.py', scanned['files'])
+        self.assertIn('src/old.py', scanned['files'])
+        for skipped in ('node_modules/pkg/index.js', '.git/config', '.env', 'package-lock.json', 'logo.png'):
+            self.assertNotIn(skipped, scanned['files'])
+            self.assertNotIn(skipped, scanned['tree'])
+
+        self.assertEqual(adapter_label('antigravity'), 'Antigravity CLI')
+        self.assertEqual(adapter_label('antigravity:pro'), 'Antigravity CLI')
+        self.assertEqual(adapter_label('codex'), 'Codex CLI')
+        self.assertEqual(adapter_label('qwen3.5:4b'), 'local Ollama')
+
+        self.service.adapter = Mock()
+        self.service.adapter.generate.return_value = {
+            'summary': 'Updated greeting, removed old module, added helper.',
+            'changes': [
+                {'path': 'src/app.py', 'operation': 'edit', 'content': 'print("hello")\n'},
+                {'path': 'src/old.py', 'operation': 'delete', 'content': None},
+                {'path': 'src/helper.py', 'operation': 'create', 'content': 'X = 1\n'},
+            ],
+        }
+        review = self.service.propose(str(project), '', 'Update greeting', 'test-local')
+        self.assertEqual(self.service.adapter.generate.call_args.args[2], PROJECT_MODE_NAME)
+        self.assertEqual(review['status'], 'pending')
+        self.assertIn('Updated greeting', review['summary'])
+        self.assertIn('EDIT src/app.py', review['diff'])
+        self.assertIn('DELETE src/old.py', review['diff'])
+        self.assertIn('CREATE src/helper.py', review['diff'])
+        self.assertNotIn('README.md', review['diff'])
+        # Nothing written before approval.
+        self.assertEqual((project / 'src' / 'app.py').read_bytes(), b'print("hi")\n')
+        self.assertTrue((project / 'src' / 'old.py').exists())
+        self.assertFalse((project / 'src' / 'helper.py').exists())
+
+        self.service.decide(review['id'], True)
+        self.assertEqual((project / 'src' / 'app.py').read_bytes(), b'print("hello")\n')
+        self.assertFalse((project / 'src' / 'old.py').exists())
+        self.assertEqual((project / 'src' / 'helper.py').read_bytes(), b'X = 1\n')
+
+        self.service.adapter.generate.return_value = {'summary': 'Already up to date', 'changes': []}
+        noop = self.service.propose(str(project), '', 'Check', 'test-local')
+        self.assertEqual(noop['status'], 'no_changes')
+        self.assertIsNone(noop['id'])
+
+        # Editing an unscanned/secret path is rejected.
+        self.service.adapter.generate.return_value = {
+            'summary': 'Bad',
+            'changes': [{'path': '.env', 'operation': 'edit', 'content': 'HACK=1'}],
+        }
+        with self.assertRaises(ValueError):
+            self.service.propose(str(project), '', 'Hack', 'test-local')
+
+    def test_api_error_names_selected_adapter(self):
+        from fastapi.testclient import TestClient
+        from forgehq.api import create_app
+
+        project = self.root / 'api-proj'
+        project.mkdir()
+        (project / 'app.py').write_text('x = 1\n')
+        with TestClient(create_app(self.root / 'api2.sqlite', 'x' * 32), base_url='http://127.0.0.1') as client:
+            auth = {'Authorization': 'Bearer ' + 'x' * 32}
+            for model, expected in [('antigravity', 'Antigravity CLI'), ('codex', 'Codex CLI'), ('qwen3.5:4b', 'local Ollama')]:
+                resp = client.post(
+                    '/coding/proposals',
+                    headers=auth,
+                    json={'folder': str(project), 'name': str(project), 'instruction': 'Edit', 'model': model},
+                )
+                self.assertEqual(resp.status_code, 400)
+                self.assertIn(expected, resp.json()['detail'])
+                if model != 'qwen3.5:4b':
+                    self.assertNotIn('Ollama', resp.json()['detail'])

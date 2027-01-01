@@ -76,6 +76,7 @@ async function loadProposals(announce = false) {
     open.onclick = () => busy(async () => {
       const full = await getJson('/coding/proposals/' + item.id);
       proposal = full;
+      showSummary('');
       el('diff').textContent = full.diff || 'No changes proposed.';
       const historyText = (full.tests || []).map(formatTestRun).join('\n\n');
       el('test-results').textContent = historyText;
@@ -143,20 +144,45 @@ el('load-recovery').onclick = () => busy(async () => {
     : 'No interrupted changes found.';
 });
 
+function adapterName(adapter) {
+  if (adapter === 'antigravity') return 'Antigravity CLI';
+  if (adapter === 'codex') return 'Codex CLI';
+  return 'Local Ollama';
+}
+
+function showSummary(text) {
+  const node = el('summary');
+  node.textContent = text || '';
+  node.hidden = !text;
+}
+
 el('coding-form').onsubmit = event => {
   event.preventDefault();
   busy(async () => {
     el('review').hidden = true;
     el('test-results').textContent = '';
-    el('status').textContent = 'Generating a proposal. Your file is unchanged.';
+    el('diff').textContent = '';
+    showSummary('');
     const data = Object.fromEntries(new FormData(event.target));
-    if (data.adapter !== 'ollama') data.model = data.adapter + (data.model ? ':' + data.model : '');
+    const chosenAdapter = data.adapter;
+    const label = adapterName(chosenAdapter);
+    if (chosenAdapter !== 'ollama') data.model = chosenAdapter + (data.model ? ':' + data.model : '');
     delete data.adapter;
+    data.name = (data.name || '').trim();
+    el('status').textContent = 'Generating proposal with ' + label + '. Your project files are unchanged.';
     proposal = await call('/coding/proposals', data);
+    showSummary(proposal.summary || '');
+    if (proposal.status === 'no_changes' || !proposal.id) {
+      el('diff').textContent = 'No file changes proposed.';
+      setProposalActionsVisible(false);
+      el('review').hidden = true;
+      el('status').textContent = 'No changes proposed by ' + label + '.';
+      return;
+    }
     el('diff').textContent = proposal.diff || 'No changes proposed.';
     el('review').hidden = !proposal.diff;
     setProposalActionsVisible(Boolean(proposal.diff));
-    el('status').textContent = 'Review the diff before approving.';
+    el('status').textContent = 'Review the diff from ' + label + ' before approving.';
     loadProposals(false).catch(() => {});
   });
 };

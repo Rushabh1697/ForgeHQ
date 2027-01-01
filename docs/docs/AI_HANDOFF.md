@@ -151,3 +151,12 @@ Record date, task ID, changes/files, decisions, tests and results, outstanding r
 - Updated [coding.html](../../forgehq/dashboard/coding.html), [coding.mjs](../../forgehq/dashboard/coding.mjs), [index.html](../../forgehq/dashboard/index.html), and [dashboard.mjs](../../forgehq/dashboard/dashboard.mjs) with saved proposal browsing/reopening, local Docker image picker/refresh, `run-tests`/`approve`/`reject` guards, image/exit-code display, aligned 1000-char test argument validation, and accurate `Coding model` label.
 - Added unit and API coverage in `tests/test_project_tests.py`, `tests/test_proposal_tests.py` (including restart persistence), and `tests/test_office_coding.py` (`test_image` validation/forwarding).
 - Verified 79 Python tests (78 in sandbox + `test_hard_link_rejected` verified outside sandbox), 4 Node tests, `node --check` on dashboard scripts, and UTF-8 validity. Live browser visual check of the new `/coding` controls remains pending.
+
+## Whole-folder project mode and coding UI fixes (FH-022)
+
+- Added whole-folder project proposal mode (`scan_project`, `PROJECT_SCHEMA`, `PROJECT_SYSTEM_PROMPT`, `CodingService._propose_project`) across Ollama, Codex CLI, and Antigravity CLI adapters while keeping explicit relative file lists optional. Proposals return a `summary` and up to 20 changed/created/deleted files (300 KB total output) through the same diff review, isolated test, approval, and recovery journal flow.
+- Fixed hardcoded `Ollama` error/status messages in `api.py`, `coding.html`, and `coding.mjs` to name the actually selected adapter (`Antigravity CLI`, `Codex CLI`, or `local Ollama`).
+- Fixed the `/coding` page CSS grid layout bug where `<main>` was squeezed into the dashboard's 245 px sidebar column by adding `body.single-column { display: block; }` in `style.css`.
+- Made file lists optional on both `/coding` (collapsed under `<details>`) and the office task form (showing `Whole folder` when empty).
+- Added unit/API/adapter tests covering whole-folder scanning, mixed edit/create/delete proposals, `no_changes` handling, unscanned secret-path rejection, adapter-aware API errors, and office whole-folder dispatch.
+- Verified 84 Python tests (83 in sandbox + `test_hard_link_rejected` outside sandbox), 4 Node tests, `node --check`, and UTF-8 validity.

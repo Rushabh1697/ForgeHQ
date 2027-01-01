@@ -49,3 +49,19 @@ class CodexTests(unittest.TestCase):
         with patch('forgehq.codex_adapter.executable', return_value='codex'), patch('forgehq.codex_adapter.subprocess.Popen', return_value=Mock(poll=Mock(return_value=1), returncode=1)):
             with self.assertRaisesRegex(ValueError, 'sign-in'):
                 CodexAdapter().generate('codex', 'Edit', 'file', 'original')
+
+    def test_project_mode_schema_and_response(self):
+        from forgehq.coding import PROJECT_MODE_NAME
+        payload = {'summary': 'Updated', 'changes': [{'path': 'a.py', 'operation': 'edit', 'content': 'after'}]}
+
+        def launch(args, **kwargs):
+            schema = json.loads(Path(args[args.index('--output-schema') + 1]).read_text(encoding='utf-8'))
+            self.assertIn('changes', schema['properties'])
+            prompt = kwargs['stdin'].read().decode('utf-8')
+            self.assertIn('project_tree', prompt)
+            Path(args[args.index('--output-last-message') + 1]).write_text(json.dumps(payload), encoding='utf-8')
+            return Mock(poll=Mock(return_value=0), returncode=0)
+
+        with patch('forgehq.codex_adapter.executable', return_value='codex'), patch('forgehq.codex_adapter.subprocess.Popen', side_effect=launch):
+            result = CodexAdapter().generate('codex', 'Edit', PROJECT_MODE_NAME, {'tree': ['a.py'], 'files': {'a.py': 'before'}, 'omitted_count': 0})
+        self.assertEqual(result, payload)

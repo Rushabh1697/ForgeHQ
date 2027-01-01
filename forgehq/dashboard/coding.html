@@ -1,32 +1,36 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>ForgeHQ local coding</title><link rel="stylesheet" href="/dashboard/style.css"></head>
-<body><main style="max-width:1000px;margin:auto;padding:32px">
+<html lang="en"><head><meta charset="utf-8"><title>ForgeHQ local coding</title><link rel="stylesheet" href="/dashboard/style.css?v=fh022-folder-mode"></head>
+<body class="single-column"><main style="max-width:1000px;margin:auto;padding:32px">
 <a href="/">Back to office</a><h1>Work on a local project</h1>
-<p>This writes real changes after approval. Select up to 12 UTF-8 file operations, totaling at most 200 KB. New files require an existing parent folder. These files and your instruction go to your selected adapter. Review generated code before applying it.</p>
+<p>Point ForgeHQ at a project folder and describe the change you want. The selected adapter scans safe project files and returns a reviewable multi-file proposal (edits, creates, and deletes). Nothing is written until you approve.</p>
 <form id="coding-form">
 <label>Local session token <input id="session" type="password" autocomplete="off"></label>
 <label>Project folder <input name="folder" required placeholder="C:\projects\my-app"></label>
-<label>Files within project, one per line. Prefix + for create or - for delete <textarea name="name" required placeholder="src/main.py&#10;+ src/new.py&#10;- src/old.py"></textarea></label>
 <label>Coding adapter <select name="adapter"><option value="ollama">Local Ollama</option><option value="codex">Codex CLI</option><option value="antigravity">Antigravity CLI</option></select></label>
-<p>CLI adapters send selected file contents and instructions through your signed-in provider account. Changes still require approval.</p>
-<label>Model (optional for CLI adapters) <input name="model"></label>
-<label>Requested change <textarea name="instruction" required></textarea></label>
+<p class="muted">Local Ollama stays on your machine. Codex CLI and Antigravity CLI send project text and instructions through your signed-in account. Changes always require approval.</p>
+<label>Model (optional for CLI adapters) <input name="model" placeholder="qwen3.5:4b"></label>
+<label>Requested change <textarea name="instruction" required rows="4" placeholder="Describe what you want changed in this project"></textarea></label>
+<details>
+<summary>Optional: limit to specific files</summary>
+<label>Relative file paths, one per line. Prefix + for create or - for delete <textarea name="name" placeholder="src/main.py&#10;+ src/new.py&#10;- src/old.py"></textarea></label>
+</details>
 <button>Generate proposed change</button></form>
-<section style="margin-top:20px">
-<button id="load-proposals" type="button">Load saved proposals</button>
-<button id="load-recovery" type="button">Find interrupted changes</button>
+<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:20px">
+<button id="load-proposals" type="button" class="secondary">Load saved proposals</button>
+<button id="load-recovery" type="button" class="secondary">Find interrupted changes</button>
+</div>
 <div id="saved-proposals"></div>
 <div id="recoveries"></div>
-</section>
-<p id="status" role="status"></p><pre id="diff" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+<p id="status" role="status"></p>
+<p id="summary" class="muted" hidden></p>
+<pre id="diff" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
 <div id="review" hidden>
 <label>Test command as JSON arguments <input id="test-command" value='["python","-m","unittest","discover"]'></label>
 <label>Local Docker test image (optional, must provide <code>python</code>) <input id="test-image" list="test-image-options" placeholder="python:3.12-slim"></label>
 <datalist id="test-image-options"><option value="python:3.12-slim"></option></datalist>
-<p>Tests run on a copied proposal in Docker with <code>--pull=never</code> and no network. Results do not apply changes. Dependencies must already exist in the selected local image.</p>
+<p class="muted">Tests run on a copied proposal in Docker with <code>--pull=never</code> and no network. Results do not apply changes. Dependencies must already exist in the selected local image.</p>
 <button id="load-images" type="button" class="secondary">Refresh local Docker images</button>
 <button id="run-tests" type="button">Run or re-run isolated tests</button>
 <pre id="test-results" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
-<button id="approve">Approve and apply changes</button> <button id="reject">Reject</button></div>
-<pre id="history-results" style="white-space:pre-wrap;overflow-wrap:anywhere" hidden></pre>
-</main><script type="module" src="/dashboard/coding.mjs?v=fh021-proposals-images"></script></body></html>
+<button id="approve">Approve and apply changes</button> <button id="reject" class="danger">Reject</button></div>
+</main><script type="module" src="/dashboard/coding.mjs?v=fh022-folder-mode"></script></body></html>

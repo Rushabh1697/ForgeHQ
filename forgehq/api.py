@@ -188,7 +188,7 @@ def create_app(database: str | Path, token: str) -> FastAPI:
             raise HTTPException(401, "Local session required", headers={"WWW-Authenticate": "Bearer"})
 
     router = APIRouter(dependencies=[Depends(authorize)])
-    from .coding import CodingCancelled, CodingService
+    from .coding import CodingCancelled, CodingService, adapter_label
     coding = CodingService(database)
     with closing(sqlite3.connect(database)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS task_coding (task TEXT PRIMARY KEY, folder TEXT, file TEXT, model TEXT, review TEXT, attempt TEXT)")
@@ -204,6 +204,7 @@ def create_app(database: str | Path, token: str) -> FastAPI:
         task = dispatch['task']
         attempt = dispatch['attempt']
         token = coding.register_attempt(attempt)
+        selected_model = ''
         try:
             with coding.active_token(token):
                 token.check()
@@ -211,7 +212,10 @@ def create_app(database: str | Path, token: str) -> FastAPI:
                     config = engine.db.execute('SELECT * FROM task_coding WHERE task=?', (task,)).fetchone()
                     if not config:
                         return
-                review = coding.propose(config['folder'], config['file'], dispatch['title'] + '\n' + dispatch['criteria'], config['model'])
+                selected_model = config['model']
+                review = coding.propose(config['folder'], config['file'], dispatch['title'] + '\n' + dispatch['criteria'], selected_model)
+                if not review.get('id'):
+                    raise ValueError(review.get('summary') or 'Adapter returned no file changes')
                 token.check()
                 with closing(sqlite3.connect(database)) as db:
                     test_config = db.execute('SELECT command, image FROM coding_test_config WHERE task=?', (task,)).fetchone()
@@ -239,7 +243,7 @@ def create_app(database: str | Path, token: str) -> FastAPI:
                 return
             with closing(Engine(database, initialize=False)) as engine:
                 try:
-                    engine.apply_result(dispatch['project'], task, attempt, 'Coding failed or was interrupted. Check Ollama and the selected file.', outcome='failed')
+                    engine.apply_result(dispatch['project'], task, attempt, f'Coding failed or was interrupted. Check {adapter_label(selected_model)} and the selected project folder.', outcome='failed')
                 except PolicyError:
                     pass
         finally:
@@ -250,7 +254,7 @@ def create_app(database: str | Path, token: str) -> FastAPI:
 
     class CodingInput(BaseModel):
         folder: str
-        name: str
+        name: str = ''
         instruction: str
         model: str
 
@@ -383,7 +387,8 @@ def create_app(database: str | Path, token: str) -> FastAPI:
         try:
             return coding.propose(body.folder, body.name, body.instruction, body.model)
         except Exception as error:
-            raise HTTPException(400, 'Could not generate proposal. Check the folder, file and running Ollama model. ' + str(error)) from error
+            label = adapter_label(body.model)
+            raise HTTPException(400, f'Could not generate proposal with {label}. Check the project folder, instruction, and adapter setup. {error}') from error
 
     @router.post('/coding/proposals/{review_id}')
     def coding_decision(review_id: str, body: CodingDecision):
@@ -521,16 +526,19 @@ def create_app(database: str | Path, token: str) -> FastAPI:
             test_image = data.pop('test_image')
             folder, file, model = (data.pop(key) for key in ('folder', 'file', 'model'))
             if any((folder, file, model)):
-                from .coding import selections
-                if not all((folder, file, model)):
-                    raise HTTPException(400, 'Provide folder, files and local model together')
+                from .coding import scan_project, selections
+                if not all((folder, model)):
+                    raise HTTPException(400, 'Provide project folder and coding adapter/model together')
                 try:
-                    selections(folder, file)
+                    if file:
+                        selections(folder, file)
+                    else:
+                        scan_project(folder)
                 except ValueError as error:
                     raise HTTPException(400, str(error)) from error
             task = engine.add_task(project_id, **data)
             if folder:
-                engine.db.execute('INSERT INTO task_coding(task,folder,file,model) VALUES(?,?,?,?)', (task, folder, file, model))
+                engine.db.execute('INSERT INTO task_coding(task,folder,file,model) VALUES(?,?,?,?)', (task, folder, file or '', model))
             if test_image is not None:
                 if not folder:
                     raise HTTPException(400, 'Tests require a coding task')

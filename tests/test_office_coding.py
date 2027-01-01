@@ -163,6 +163,35 @@ class OfficeCodingTest(test_api.ApiTest):
         self.assertEqual(recorded['coding']['test_image'], 'deps:py312')
         self.assertEqual(recorded['tests']['image'], 'deps:py312')
 
+    def test_whole_folder_office_coding_task(self):
+        folder = self.database.parent / 'whole-project'
+        folder.mkdir()
+        src = folder / 'main.py'
+        src.write_bytes(b'x = 1\n')
+        project = self.create()
+        path = '/projects/' + project.json()['project_id']
+        quota = self.change('PUT', path + '/quotas/openai', project, {'remaining': 2})
+        task = self.change('POST', path + '/tasks', quota, {
+            'title': 'Bump x to 2', 'capability': 'plan', 'preferred': project.json()['manager_id'],
+            'folder': str(folder), 'model': 'test-local',
+        })
+        self.assertEqual(task.status_code, 201, task.text)
+        proposal = {'summary': 'Bumped x', 'changes': [{'path': 'main.py', 'operation': 'edit', 'content': 'x = 2\n'}]}
+        with patch('forgehq.coding.OllamaAdapter.generate', return_value=proposal):
+            started = self.change('POST', path + '/start', task)
+            self.assertEqual(started.status_code, 200)
+            for _ in range(100):
+                state = self.client.get(path + '/state', headers=self.auth)
+                if state.json()['tasks'][0]['state'] == 'reviewing':
+                    break
+                time.sleep(0.01)
+            self.assertEqual(state.json()['tasks'][0]['state'], 'reviewing')
+        self.assertEqual(src.read_bytes(), b'x = 1\n')
+        self.assertIn('EDIT main.py', state.json()['tasks'][0]['diff'])
+        accepted = self.change('POST', path + '/tasks/' + task.json()['task_id'] + '/accept', state)
+        self.assertEqual(accepted.status_code, 200, accepted.text)
+        self.assertEqual(src.read_bytes(), b'x = 2\n')
+
     def test_emergency_stop_cancels_in_flight_coding(self):
         import threading
         from forgehq.coding import CodingCancelled, _ACTIVE_TOKEN

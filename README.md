@@ -2,7 +2,7 @@
 
 ## Local coding with approval
 
-Choose **Work on a local project** in the dashboard. Enter an absolute folder, UTF-8 file paths relative to it, one per line, an installed local Ollama model (for example `qwen3.5:4b`), and the requested change. Ollama must be running locally. Generate, review the diff, then approve or reject. Approval checks every selected file before writing. Any intervening edit blocks the whole change set. Reviews and original contents are retained in the local database.
+Choose **Work on a local project** in the dashboard. Enter an absolute project folder, pick an adapter (`Local Ollama`, `Codex CLI`, or `Antigravity CLI`), optionally enter a model, and describe the requested change. By default ForgeHQ scans safe text files across the folder (excluding hidden files, `.git`, `node_modules`, `.venv`, lockfiles, secrets, and binaries) and returns a reviewable multi-file proposal (`CREATE` / `EDIT` / `DELETE`). You can optionally expand **Limit to specific files** to restrict the request to explicit relative paths. Nothing is written until you approve. Approval checks every affected file before writing. Any intervening edit blocks the whole change set. Reviews and original contents are retained in the local database.
 
 The office task form also accepts a folder, file list and local model. Assign an employee, set scheduling capacity and queue the task. Dispatch invokes the local model, and the employee enters review when the proposal is ready. Review the diff on the task card and choose **Approve and apply changes**, or cancel to reject. Employee provider names are office roles for this workflow. The explicitly selected Ollama model performs the work. Capacity is an owner-set scheduling limit, not measured model usage.
 
