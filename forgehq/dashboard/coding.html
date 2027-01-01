@@ -2,11 +2,11 @@
 <html lang="en"><head><meta charset="utf-8"><title>ForgeHQ local coding</title><link rel="stylesheet" href="/dashboard/style.css"></head>
 <body><main style="max-width:1000px;margin:auto;padding:32px">
 <a href="/">Back to office</a><h1>Work on a local project</h1>
-<p>This writes real changes after approval. Select one existing UTF-8 file. Only that file and your instruction go to your running Ollama model. Review generated code before applying it.</p>
+<p>This writes real changes after approval. Select up to 12 existing UTF-8 files, totaling at most 200 KB. These files and your instruction go to your running Ollama model. Review generated code before applying it.</p>
 <form id="coding-form">
 <label>Local session token <input id="session" type="password" autocomplete="off"></label>
 <label>Project folder <input name="folder" required placeholder="C:\projects\my-app"></label>
-<label>File within project <input name="name" required placeholder="src/main.py"></label>
+<label>Files within project, one per line <textarea name="name" required placeholder="src/main.py&#10;tests/test_main.py"></textarea></label>
 <label>Installed Ollama model <input name="model" required></label>
 <label>Requested change <textarea name="instruction" required></textarea></label>
 <button>Generate proposed change</button></form>

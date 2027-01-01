@@ -59,7 +59,7 @@ class TaskInput(Input):
     fallbacks: list[Identifier] = Field(default_factory=list, max_length=24)
     criteria: Detail = "Owner reviews result"
     folder: Text | None = None
-    file: Text | None = None
+    file: Detail | None = None
     model: Text | None = None
 
 
@@ -259,9 +259,7 @@ def create_app(database: str | Path, token: str) -> FastAPI:
             if config:
                 task['coding'] = dict(config)
                 if config['review']:
-                    review = engine.db.execute('SELECT before,after FROM coding_reviews WHERE id=?', (config['review'],)).fetchone()
-                    import difflib
-                    task['diff'] = ''.join(difflib.unified_diff(review['before'].decode().splitlines(True), review['after'].decode().splitlines(True), fromfile=config['file'], tofile=config['file']))
+                    task['diff'] = coding.diff(config['review'], engine.db)
         state["cursor"] = engine.event_cursor(project_id)
         return state
 
@@ -352,7 +350,12 @@ def create_app(database: str | Path, token: str) -> FastAPI:
                 if not all((folder, file, model)):
                     raise HTTPException(400, 'Provide folder, file and local model together')
                 try:
-                    selected_file(folder, file)
+                    names = file.splitlines()
+                    if not 1 <= len(names) <= 12:
+                        raise ValueError('Select 1 to 12 files')
+                    paths = [selected_file(folder, name) for name in names]
+                    if len(set(paths)) != len(paths):
+                        raise ValueError('Duplicate file selection')
                 except ValueError as error:
                     raise HTTPException(400, str(error)) from error
             task = engine.add_task(project_id, **data)

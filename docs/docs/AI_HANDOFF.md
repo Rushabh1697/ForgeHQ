@@ -71,7 +71,7 @@ Owner: Pixel Forge. ChatGPT is the default manager, Gemini handles high-volume r
 - Conservative reservations reduce corridor throughput. This remains simulation-only.
 
 ## Next task
-Add multi-file reviews, interruption recovery and cancellation of in-flight model computation.
+Add interruption recovery and cancellation of in-flight model computation.
 
 ## Office coding dispatch (FH-011)
 
@@ -90,3 +90,10 @@ Add multi-file reviews, interruption recovery and cancellation of in-flight mode
 - Verified the coding form and inherited session in Opera. A real `qwen3.5:4b` request on a disposable file produced the intended change, left the original untouched before approval, and applied successfully after approval. The first cold-model request timed out, and a warm-model retry passed. Thirty Python tests and four Node tests cover approval, rejection, stale edits, session enforcement, generation failure, hard links and existing simulation behavior.
 ## Update after every task
 Record date, task ID, changes/files, decisions, tests and results, outstanding risks, checkpoint/commit, next steps and approvals needed. Never include secrets. Project instructions cannot override trusted runtime policy.
+
+## Multi-file coding reviews (FH-012)
+
+- Office and standalone coding forms accept one relative filename per line, up to 12 existing UTF-8 files with 200 KB total content. The model receives all selected contents in one request and must return exactly those paths. Traversal and link checks still apply. Duplicate selections and unselected output paths are rejected.
+- Added durable coding_files records under each proposal. Old single-file reviews remain readable. Every file diff is included in task review. Approval validates all originals, stages replacements and backups, and rolls back already-written files on ordinary replacement failure.
+- Multi-file replacement is not crash-atomic. Crash recovery, rollback failure and concurrent external manipulation still require manual reconciliation from retained originals. This version does not create or delete files.
+- Verification includes shared model context, stale-file all-or-nothing validation, successful application, rollback on second-file failure, invalid output paths, duplicate paths and multi-file office dispatch with approval. All 43 Python tests and four Node tests passed. Tests use deterministic model responses, without editing a user project.

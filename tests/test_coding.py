@@ -10,6 +10,57 @@ class Adapter:
 
 
 class CodingTests(unittest.TestCase):
+    def test_multiple_files_share_context_and_stale_check(self):
+        from unittest.mock import Mock
+        other = self.root / 'other.py'
+        other.write_text('second')
+        self.service.adapter = Mock()
+        self.service.adapter.generate.return_value = {'app.py': 'new first', 'other.py': 'new second'}
+        review = self.service.propose(str(self.root), 'app.py\nother.py', 'Update both', 'test')
+        self.assertEqual(set(self.service.adapter.generate.call_args.args[3]), {'app.py', 'other.py'})
+        self.assertIn('other.py', review['diff'])
+        other.write_text('owner edit')
+        with self.assertRaises(ValueError):
+            self.service.decide(review['id'], True)
+        self.assertIn('return 1', self.file.read_text())
+        other.write_text('second')
+        self.service.decide(review['id'], True)
+        self.assertEqual(self.file.read_text(), 'new first')
+        self.assertEqual(other.read_text(), 'new second')
+
+    def test_multi_file_write_failure_rolls_back(self):
+        from unittest.mock import Mock, patch
+        import os
+        other = self.root / 'other.py'
+        other.write_text('second')
+        self.service.adapter = Mock()
+        self.service.adapter.generate.return_value = {'app.py': 'new first', 'other.py': 'new second'}
+        review = self.service.propose(str(self.root), 'app.py\nother.py', 'Update both', 'test')
+        replace = os.replace
+        count = 0
+        def fail_second(source, target):
+            nonlocal count
+            count += 1
+            if count == 2:
+                raise OSError('write failed')
+            return replace(source, target)
+        with patch('forgehq.coding.os.replace', side_effect=fail_second):
+            with self.assertRaises(OSError):
+                self.service.decide(review['id'], True)
+        self.assertIn('return 1', self.file.read_text())
+        self.assertEqual(other.read_text(), 'second')
+
+    def test_unselected_model_file_rejected(self):
+        from unittest.mock import Mock
+        other = self.root / 'other.py'
+        other.write_text('second')
+        self.service.adapter = Mock()
+        self.service.adapter.generate.return_value = {'app.py': 'new', 'escape.py': 'unexpected'}
+        with self.assertRaises(ValueError):
+            self.service.propose(str(self.root), 'app.py\nother.py', 'Update', 'test')
+        with self.assertRaises(ValueError):
+            self.service.propose(str(self.root), 'app.py\napp.py', 'Update', 'test')
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

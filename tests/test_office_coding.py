@@ -36,16 +36,18 @@ class OfficeCodingTest(test_api.ApiTest):
     def test_dispatch_review_approval(self):
         source = self.database.parent / 'source.py'
         source.write_text('before')
+        other = self.database.parent / 'other.py'
+        other.write_text('second')
         project = self.create()
         path = '/projects/' + project.json()['project_id']
         quota = self.change('PUT', path + '/quotas/openai', project, {'remaining': 3})
         task = self.change('POST', path + '/tasks', quota, {
             'title': 'Edit source', 'capability': 'plan', 'preferred': project.json()['manager_id'],
-            'folder': str(source.parent), 'file': source.name, 'model': 'test-local',
+            'folder': str(source.parent), 'file': source.name + '\n' + other.name, 'model': 'test-local',
         })
         self.assertEqual(task.status_code, 201, task.text)
         task_path = path + '/tasks/' + task.json()['task_id']
-        with patch('forgehq.coding.OllamaAdapter.generate', return_value='after') as model:
+        with patch('forgehq.coding.OllamaAdapter.generate', return_value={'source.py': 'after', 'other.py': 'second updated'}) as model:
             started = self.change('POST', path + '/start', task)
             self.assertEqual(started.status_code, 200)
             for _ in range(100):
@@ -67,3 +69,4 @@ class OfficeCodingTest(test_api.ApiTest):
         accepted = self.change('POST', task_path + '/accept', state)
         self.assertEqual(accepted.status_code, 200, accepted.text)
         self.assertEqual(source.read_text(), 'after')
+        self.assertEqual(other.read_text(), 'second updated')
