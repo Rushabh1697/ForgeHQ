@@ -1,5 +1,11 @@
 # ForgeHQ — offline engineering starter
 
+## Local coding with approval
+
+Choose **Work on a local project** in the dashboard. Enter an absolute folder, an existing UTF-8 file relative to it, an installed local Ollama model (for example `qwen3.5:4b`), and the requested change. Ollama must be running locally. Generate, review the diff, then approve or reject. Approval replaces the selected file only if it has not changed since generation. Reviews and original contents are retained in the local database.
+
+This first live adapter edits one file per request. It does not execute commands, run generated code, create commits, or connect the simulated workforce to real tasks. The office scheduler remains simulated. Use version control for your project. Proposal application is an atomic file replacement, but concurrent external filesystem changes and a crash between file replacement and review recording still require manual reconciliation.
+
 This is a **simulation-only** foundation for Pixel Forge's AI office. It has no network calls, actual AI execution, real quota measurements, provider credentials, UI, desktop shell or 3D office. Every output in its demo is explicitly fake. This is not yet production-ready.
 
 ## Requirements

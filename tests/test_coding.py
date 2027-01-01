@@ -1,0 +1,71 @@
+import tempfile
+import unittest
+from pathlib import Path
+from forgehq.coding import CodingService, selected_file
+
+
+class Adapter:
+    def generate(self, model, instruction, name, original):
+        return original.replace('return 1', 'return 2')
+
+
+class CodingTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.file = self.root / 'app.py'
+        self.file.write_text('def answer():\n    return 1\n')
+        self.service = CodingService(self.root / 'reviews.sqlite', Adapter())
+
+    def propose(self):
+        return self.service.propose(str(self.root), 'app.py', 'Return two', 'test')
+
+    def test_explicit_approval_and_single_use(self):
+        review = self.propose()
+        self.assertIn('return 1', self.file.read_text())
+        self.assertIn('+    return 2', review['diff'])
+        self.service.decide(review['id'], True)
+        self.assertIn('return 2', self.file.read_text())
+        with self.assertRaises(ValueError):
+            self.service.decide(review['id'], True)
+
+    def test_reject_and_persistence(self):
+        review = self.propose()
+        CodingService(self.root / 'reviews.sqlite', Adapter()).decide(review['id'], False)
+        self.assertIn('return 1', self.file.read_text())
+
+    def test_stale_review_preserves_edits(self):
+        review = self.propose()
+        self.file.write_text('owner edits')
+        with self.assertRaises(ValueError):
+            self.service.decide(review['id'], True)
+        self.assertEqual(self.file.read_text(), 'owner edits')
+
+    def test_paths(self):
+        for name in ['../app.py', '.env', '.git/config', 'C:/escape.py', 'secrets/key', 'key.pem']:
+            with self.assertRaises(ValueError):
+                selected_file(str(self.root), name)
+
+    def test_api_requires_session(self):
+        from fastapi.testclient import TestClient
+        from forgehq.api import create_app
+        with TestClient(create_app(self.root / 'api.sqlite', 'x' * 32), base_url='http://127.0.0.1') as client:
+            self.assertEqual(client.get('/coding').status_code, 200)
+            self.assertEqual(client.post('/coding/proposals', json={}).status_code, 401)
+            response = client.post('/coding/proposals/missing', json={'approve': True}, headers={'Authorization': 'Bearer ' + 'x' * 32})
+            self.assertEqual(response.status_code, 409)
+
+    def test_failed_generation_preserves_original(self):
+        from unittest.mock import Mock
+        self.service.adapter = Mock()
+        self.service.adapter.generate.side_effect = TimeoutError('model timed out')
+        with self.assertRaises(TimeoutError):
+            self.propose()
+        self.assertIn('return 1', self.file.read_text())
+
+    def test_hard_link_rejected(self):
+        import os
+        os.link(self.file, self.root / 'linked.py')
+        with self.assertRaises(ValueError):
+            self.propose()

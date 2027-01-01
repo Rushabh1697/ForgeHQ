@@ -1,6 +1,12 @@
 const byId = (id) => document.getElementById(id);
+// Private browsing and storage restrictions must not prevent sign-in.
+const session = {
+  get() { try { return sessionStorage.getItem("forgehq-session") || ""; } catch { return ""; } },
+  set(value) { try { sessionStorage.setItem("forgehq-session", value); } catch {} },
+  clear() { try { sessionStorage.removeItem("forgehq-session"); } catch {} },
+};
 const view = {
-  token: sessionStorage.getItem("forgehq-session") || "",
+  token: session.get(),
   project: "", generation: 0, etag: "", state: null, cursor: 0,
   socket: null, reconnect: null, refreshTimer: null, busy: false,
   office: null, officeLoading: null,
@@ -305,7 +311,7 @@ async function connectSession(token) {
   if (!/^[A-Za-z0-9_-]{32,}$/.test(token)) throw new Error("Enter the URL-safe local session token.");
   view.token = token;
   await loadProjects();
-  sessionStorage.setItem("forgehq-session", token);
+  session.set(token);
   byId("session-form").hidden = true;
   byId("workspace-nav").hidden = false;
 }
@@ -340,7 +346,7 @@ byId("session-form").addEventListener("submit", (event) => {
   perform(() => connectSession(byId("token").value.trim()));
 });
 byId("disconnect").addEventListener("click", () => {
-  sessionStorage.removeItem("forgehq-session");
+  session.clear();
   location.reload();
 });
 byId("project-picker").addEventListener("change", (event) => {

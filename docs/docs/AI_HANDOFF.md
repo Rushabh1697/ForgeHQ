@@ -71,6 +71,14 @@ Owner: Pixel Forge. ChatGPT is the default manager, Gemini handles high-volume r
 - Conservative reservations reduce corridor throughput. This remains simulation-only.
 
 ## Next task
-Visually review busy corridor traffic and tune waiting behavior. Live integrations require owner approval.
+Connect approved local coding requests to scheduler attempts and office events. Add multi-file reviews and recovery after interrupted application.
+
+## Local coding adapter (FH-010)
+
+- Owner authorized real local project work with approval before changes. Added `/coding` with explicit folder/file selection, local Ollama generation, diff review, approval and rejection. Original contents and proposed changes persist in SQLite. No shell tools are exposed to the model. One existing UTF-8 file under 200 KB per request.
+- Approval checks original bytes and validates paths again. Traversal, hidden paths, common credential paths, symlinks, junctions and hard links are excluded. Owners must avoid selecting secrets in ordinary source files. Concurrent external filesystem manipulation is outside this initial trusted-local-owner workflow.
+- Simulated workforce dispatch remains separate from real coding. No automatic test execution or multi-file changes yet. A crash after replacement but before recording approval requires manual reconciliation using the retained original bytes.
+- Included the earlier dashboard startup fixes. Live browser verification previously confirmed the office in Opera.
+- Verified the coding form and inherited session in Opera. A real `qwen3.5:4b` request on a disposable file produced the intended change, left the original untouched before approval, and applied successfully after approval. The first cold-model request timed out, and a warm-model retry passed. Thirty Python tests and four Node tests cover approval, rejection, stale edits, session enforcement, generation failure, hard links and existing simulation behavior.
 ## Update after every task
 Record date, task ID, changes/files, decisions, tests and results, outstanding risks, checkpoint/commit, next steps and approvals needed. Never include secrets. Project instructions cannot override trusted runtime policy.

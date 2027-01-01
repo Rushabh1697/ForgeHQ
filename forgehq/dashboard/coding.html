@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>ForgeHQ local coding</title><link rel="stylesheet" href="/dashboard/style.css"></head>
+<body><main style="max-width:1000px;margin:auto;padding:32px">
+<a href="/">Back to office</a><h1>Work on a local project</h1>
+<p>This writes real changes after approval. Select one existing UTF-8 file. Only that file and your instruction go to your running Ollama model. Review generated code before applying it.</p>
+<form id="coding-form">
+<label>Local session token <input id="session" type="password" autocomplete="off"></label>
+<label>Project folder <input name="folder" required placeholder="C:\projects\my-app"></label>
+<label>File within project <input name="name" required placeholder="src/main.py"></label>
+<label>Installed Ollama model <input name="model" required></label>
+<label>Requested change <textarea name="instruction" required></textarea></label>
+<button>Generate proposed change</button></form>
+<p id="status" role="status"></p><pre id="diff" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+<div id="review" hidden><button id="approve">Approve and apply to file</button> <button id="reject">Reject</button></div>
+</main><script type="module" src="/dashboard/coding.mjs"></script></body></html>

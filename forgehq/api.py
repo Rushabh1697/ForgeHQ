@@ -183,6 +183,35 @@ def create_app(database: str | Path, token: str) -> FastAPI:
             raise HTTPException(401, "Local session required", headers={"WWW-Authenticate": "Bearer"})
 
     router = APIRouter(dependencies=[Depends(authorize)])
+    from .coding import CodingService
+    coding = CodingService(database)
+
+    class CodingInput(BaseModel):
+        folder: str
+        name: str
+        instruction: str
+        model: str
+
+    class CodingDecision(BaseModel):
+        approve: bool
+
+    @app.get('/coding')
+    def coding_page():
+        return FileResponse(dashboard / 'coding.html')
+
+    @router.post('/coding/proposals')
+    def coding_proposal(body: CodingInput):
+        try:
+            return coding.propose(body.folder, body.name, body.instruction, body.model)
+        except Exception as error:
+            raise HTTPException(400, 'Could not generate proposal. Check the folder, file and running Ollama model. ' + str(error)) from error
+
+    @router.post('/coding/proposals/{review_id}')
+    def coding_decision(review_id: str, body: CodingDecision):
+        try:
+            return coding.decide(review_id, body.approve)
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from error
 
     def require_project(engine: Engine, project_id: str) -> None:
         try:
