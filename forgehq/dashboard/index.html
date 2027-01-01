@@ -102,7 +102,9 @@
             <label>Project folder <input name="folder" placeholder="C:\projects\app"></label>
             <label>Files within folder, one per line. Prefix + for create or - for delete <textarea name="file" placeholder="src/main.py&#10;+ src/new.py&#10;- src/old.py"></textarea></label>
             <label>Test command as JSON arguments (optional)<input name="test_command" placeholder='["python","-m","unittest","discover"]'></label>
-            <label>Local Ollama model <input name="model" placeholder="qwen3.5:4b"></label>
+            <label>Coding adapter <select name="adapter"><option value="ollama">Local Ollama</option><option value="codex">Codex CLI</option></select></label>
+<p>Codex sends the selected file contents and instructions through your signed-in Codex account. Changes still require approval.</p>
+<label>Model (optional for Codex) <input name="model" placeholder="qwen3.5:4b"></label>
             </fieldset>
             <label>Task<input name="title" required maxlength="200"></label>
             <label>Employee<select name="preferred" id="task-employee" required></select></label>

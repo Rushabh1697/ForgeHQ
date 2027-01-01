@@ -332,10 +332,14 @@ class CodingService:
         if sum(len(value or b'') for value in originals.values()) > 200_000:
             raise ValueError('Selected files exceed 200 KB total')
         texts = {item: content.decode('utf-8') if content is not None else None for item, content in originals.items()}
+        adapter = self.adapter
+        if model == 'codex' or model.startswith('codex:'):
+            from .codex_adapter import CodexAdapter
+            adapter = CodexAdapter()
         if len(names) == 1 and operations[names[0]] == 'edit':
-            output = {names[0]: self.adapter.generate(model, instruction, names[0], texts[names[0]])}
+            output = {names[0]: adapter.generate(model, instruction, names[0], texts[names[0]])}
         else:
-            output = self.adapter.generate(model, instruction + '\nRequired operations: ' + json.dumps(operations), 'selected project files', texts)
+            output = adapter.generate(model, instruction + '\nRequired operations: ' + json.dumps(operations), 'selected project files', texts)
         if not isinstance(output, dict) or set(output) != set(names):
             raise ValueError('Model must return exactly the selected files')
         if any((value is not None if operations[item] == 'delete' else not isinstance(value, str) or '\x00' in value) for item, value in output.items()) or sum(len(v.encode()) for v in output.values() if v is not None) > 200_000:

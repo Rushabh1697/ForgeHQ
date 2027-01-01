@@ -7,7 +7,9 @@
 <label>Local session token <input id="session" type="password" autocomplete="off"></label>
 <label>Project folder <input name="folder" required placeholder="C:\projects\my-app"></label>
 <label>Files within project, one per line. Prefix + for create or - for delete <textarea name="name" required placeholder="src/main.py&#10;+ src/new.py&#10;- src/old.py"></textarea></label>
-<label>Installed Ollama model <input name="model" required></label>
+<label>Coding adapter <select name="adapter"><option value="ollama">Local Ollama</option><option value="codex">Codex CLI</option></select></label>
+<p>Codex sends the selected file contents and instructions through your signed-in Codex account. Changes still require approval.</p>
+<label>Model (optional for Codex) <input name="model"></label>
 <label>Requested change <textarea name="instruction" required></textarea></label>
 <button>Generate proposed change</button></form>
 <button id="load-recovery" type="button">Find interrupted changes</button><div id="recoveries"></div>

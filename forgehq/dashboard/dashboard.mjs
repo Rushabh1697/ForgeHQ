@@ -395,7 +395,7 @@ byId("show-paths").addEventListener("change", updateOffice);
 byId("task-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const form = event.currentTarget;
-  const { title, preferred, capability, folder, file, model, test_command } = formData(form);
+  const { title, preferred, capability, folder, file, model, adapter, test_command } = formData(form);
   const dependencies = new FormData(form).getAll("dependencies");
   let parsedTestCommand = null;
   if (test_command) {
@@ -410,7 +410,7 @@ byId("task-form").addEventListener("submit", (event) => {
       return;
     }
   }
-  change("/tasks", "POST", { title, preferred, capability, dependencies, folder: folder || null, file: file || null, model: model || null, test_command: parsedTestCommand }, form);
+  change("/tasks", "POST", { title, preferred, capability, dependencies, folder: folder || null, file: file || null, model: adapter === "codex" ? "codex" + (model ? ":" + model : "") : model || null, test_command: parsedTestCommand }, form);
 });
 byId("dispatch").addEventListener("click", () => change("/start", "POST"));
 byId("pause").addEventListener("click", () => change("/pause", "PUT", { paused: !view.state.project.paused }));

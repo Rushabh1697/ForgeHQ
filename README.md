@@ -86,3 +86,9 @@ Approved batches are recorded in a separate durable recovery database before fil
 Keep the main database and its `.recovery.sqlite3` companion together. Recovery handles process interruption and is itself resumable. It does not guarantee atomic filesystem transactions during power loss, protect against concurrent external writers, or remove every temporary staging file left by a hard crash. Retained original contents support manual recovery if storage is damaged.
 
 On the standalone coding page, generate a proposal, enter test arguments as a JSON array, then choose **Run or re-run isolated tests**. Results remain visible before approval and are stored per proposal. Test success does not apply changes. The installed local `python:3.12-slim` image must contain the dependencies your test command needs. The runner does not download images or install dependencies automatically.
+
+## Codex employees
+
+Choose **Codex CLI** in the coding task form or standalone coding page. Leave Model blank to use the CLI default, or supply a Codex model name. API callers use `codex` or `codex:<model>` in the model field. Install and sign in to Codex CLI first. Selected contents and instructions are sent through your Codex account and may consume its usage allowance.
+
+The adapter invokes Codex 0.179-compatible structured-output flags in a temporary workspace with a read-only sandbox, user config ignored, and shell, browser, connectors and subagents disabled. It returns proposed content into the existing multi-file review, test and recovery flow. It does not run an autonomous shell-editing session. Approval still controls writes to your project. Cancellation terminates the CLI process, and requests time out after four minutes.
