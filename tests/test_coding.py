@@ -241,3 +241,127 @@ with patch('forgehq.coding.os.replace', side_effect=crash):
         os.link(self.file, self.root / 'linked.py')
         with self.assertRaises(ValueError):
             self.propose()
+
+    def test_ollama_streaming_and_cancellation(self):
+        import http.client
+        import http.server
+        import json
+        import threading
+        import time
+        from unittest.mock import patch
+        from forgehq.coding import CodingCancelled, OllamaAdapter
+
+        mode = {'cancel': False}
+        started = threading.Event()
+        release = threading.Event()
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                pass
+
+            def do_GET(self):
+                body = json.dumps({'models': [{'name': 'local:test', 'size': 2_000_000}]}).encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self):
+                length = int(self.headers.get('Content-Length', '0'))
+                self.rfile.read(length)
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/x-ndjson')
+                self.end_headers()
+                chunks = [
+                    json.dumps({'message': {'content': '{"content":'}, 'done': False}) + '\n',
+                    json.dumps({'message': {'content': ' "ok"}'}, 'done': True}) + '\n',
+                ]
+                try:
+                    self.wfile.write(chunks[0].encode())
+                    self.wfile.flush()
+                    if mode['cancel']:
+                        started.set()
+                        release.wait(5)
+                    self.wfile.write(chunks[1].encode())
+                    self.wfile.flush()
+                except OSError:
+                    pass
+
+        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        real_conn = http.client.HTTPConnection
+        try:
+            def local_conn(host, _port=None, *args, **kwargs):
+                return real_conn('127.0.0.1', port, *args, **kwargs)
+
+            adapter = OllamaAdapter()
+            service = CodingService(self.root / 'stream.sqlite', adapter)
+            with patch('forgehq.coding.http.client.HTTPConnection', side_effect=local_conn):
+                result = adapter.generate('local:test', 'Edit', 'app.py', 'before')
+                self.assertEqual(result, 'ok')
+
+                mode['cancel'] = True
+                token = service.register_attempt('a' * 32)
+                outcome = {}
+
+                def run():
+                    try:
+                        with service.active_token(token):
+                            adapter.generate('local:test', 'Edit', 'app.py', 'before')
+                    except Exception as exc:
+                        outcome['error'] = exc
+
+                worker = threading.Thread(target=run)
+                worker.start()
+                self.assertTrue(started.wait(2))
+                t0 = time.monotonic()
+                self.assertTrue(service.cancel_attempt('a' * 32))
+                worker.join(timeout=2)
+                self.assertFalse(worker.is_alive())
+                self.assertLess(time.monotonic() - t0, 1.5)
+                self.assertIsInstance(outcome.get('error'), CodingCancelled)
+                release.set()
+        finally:
+            release.set()
+            server.shutdown()
+            server.server_close()
+
+    def test_ollama_rejects_cloud_and_remote_models(self):
+        import http.client
+        import http.server
+        import json
+        import threading
+        from unittest.mock import patch
+        from forgehq.coding import OllamaAdapter
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                pass
+
+            def do_GET(self):
+                body = json.dumps({'models': [
+                    {'name': 'remote:7b', 'size': 2_000_000, 'remote_host': 'https://example.invalid'},
+                    {'name': 'my-cloud:7b', 'size': 2_000_000},
+                ]}).encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        port = server.server_address[1]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        real_conn = http.client.HTTPConnection
+        try:
+            with patch('forgehq.coding.http.client.HTTPConnection', side_effect=lambda h, p=None, *a, **kw: real_conn('127.0.0.1', port, *a, **kw)):
+                adapter = OllamaAdapter()
+                for model in ('remote:7b', 'my-cloud:7b', 'missing:1b'):
+                    with self.assertRaises(ValueError):
+                        adapter.generate(model, 'Edit', 'app.py', 'x')
+        finally:
+            server.shutdown()
+            server.server_close()

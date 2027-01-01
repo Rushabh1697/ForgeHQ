@@ -71,7 +71,16 @@ Owner: Pixel Forge. ChatGPT is the default manager, Gemini handles high-volume r
 - Conservative reservations reduce corridor throughput. This remains simulation-only.
 
 ## Next task
-Add interruption recovery and cancellation of in-flight model computation.
+Add live provider adapter approval checks (Codex CLI / Antigravity CLI / local Ollama smoke verification) and extend isolated tests to the standalone `/coding` page with explicit test re-runs.
+
+## Isolated project tests and in-flight cancellation (FH-015, FH-016)
+
+- Finished and hardened [project_tests.py](../../forgehq/project_tests.py) to run optional owner-supplied JSON test commands (`test_command`) against a filtered tar snapshot of pending coding proposals inside a restricted local `python:3.12-slim` container (`--pull=never`, `--network=none`, `--read-only`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`, non-root user, 512 MB RAM, 1 CPU, 64 PIDs, 60 s timeout, 32 KB output limit).
+- Added shared `validate_command`, case-insensitive exclusion for secret/metadata folders and SQLite WAL/SHM/journal suffixes, `is_junction` guard for Python 3.11 compatibility, legacy single-file review fallback, Docker daemon/CLI exit code 125 reported as `unavailable`, and cancellation polling that kills and removes the container immediately.
+- Added thread-safe `CancellationToken` tracking in [coding.py](../../forgehq/coding.py) and switched `OllamaAdapter` to direct loopback streaming (`stream=True`) over `http.client.HTTPConnection` with socket shutdown on cancel, preserving existing adapter signatures. Wired `cancel` and `emergency_stop` in [api.py](../../forgehq/api.py) to cancel registered active coding attempts after transaction commit.
+- Fixed invalid cp1252 `0xB7` bytes in `forgehq/dashboard/dashboard.mjs` back to UTF-8 `·`, removed duplicate test output rendering in task cards, displayed configured `test_command` and exit code/note details cleanly, added client-side JSON array validation with inline notice, and bumped the dashboard script cache key in `index.html`.
+- Added unit and integration tests in `tests/test_project_tests.py`, `tests/test_coding.py` (streaming response, live loopback socket cancellation, cloud/remote model rejection), and `tests/test_office_coding.py` (`test_command` validation/attachment and `emergency_stop` cancellation).
+- Verified 65 Python tests (64 in sandbox plus `test_hard_link_rejected` outside the sandbox due to restricted `os.link` permissions), 4 Node tests, `node --check` on all dashboard modules, and UTF-8 validity. Docker container execution was verified via mocked subprocess tests rather than a live daemon in this environment.
 
 ## Office coding dispatch (FH-011)
 

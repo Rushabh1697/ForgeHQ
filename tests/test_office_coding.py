@@ -71,3 +71,80 @@ class OfficeCodingTest(test_api.ApiTest):
         self.assertEqual(source.read_text(), 'after')
         self.assertFalse(other.exists())
         self.assertEqual((self.database.parent / 'new.py').read_text(), 'new module')
+
+    def test_command_validation_and_result_attachment(self):
+        source = self.database.parent / 'calc.py'
+        source.write_text('value = 1\n')
+        project = self.create()
+        path = '/projects/' + project.json()['project_id']
+        quota = self.change('PUT', path + '/quotas/openai', project, {'remaining': 2})
+
+        non_coding = self.change('POST', path + '/tasks', quota, {
+            'title': 'Sim', 'capability': 'plan', 'preferred': project.json()['manager_id'],
+            'test_command': ['python', '-m', 'unittest'],
+        })
+        self.assertEqual(non_coding.status_code, 400)
+
+        empty_cmd = self.change('POST', path + '/tasks', quota, {
+            'title': 'Bad', 'capability': 'plan', 'preferred': project.json()['manager_id'],
+            'folder': str(source.parent), 'file': source.name, 'model': 'test-local',
+            'test_command': [],
+        })
+        self.assertEqual(empty_cmd.status_code, 400)
+
+        task = self.change('POST', path + '/tasks', quota, {
+            'title': 'Update calc', 'capability': 'plan', 'preferred': project.json()['manager_id'],
+            'folder': str(source.parent), 'file': source.name, 'model': 'test-local',
+            'test_command': ['python', '-m', 'unittest'],
+        })
+        self.assertEqual(task.status_code, 201, task.text)
+        fake_result = {'status': 'passed', 'exit_code': 0, 'output': 'OK\n', 'command': ['python', '-m', 'unittest']}
+        with patch('forgehq.coding.OllamaAdapter.generate', return_value='value = 2\n'), \
+             patch('forgehq.project_tests.run_tests', return_value=fake_result) as runner:
+            started = self.change('POST', path + '/start', task)
+            self.assertEqual(started.status_code, 200)
+            for _ in range(100):
+                state = self.client.get(path + '/state', headers=self.auth)
+                if state.json()['tasks'][0]['state'] == 'reviewing':
+                    break
+                time.sleep(0.01)
+            self.assertEqual(state.json()['tasks'][0]['state'], 'reviewing')
+            self.assertEqual(runner.call_count, 1)
+            self.assertIsNotNone(runner.call_args.kwargs.get('cancel_event'))
+        recorded = state.json()['tasks'][0]
+        self.assertEqual(recorded['tests']['status'], 'passed')
+        self.assertEqual(recorded['coding']['test_command'], ['python', '-m', 'unittest'])
+
+    def test_emergency_stop_cancels_in_flight_coding(self):
+        import threading
+        from forgehq.coding import CodingCancelled, _ACTIVE_TOKEN
+
+        source = self.database.parent / 'stop.py'
+        source.write_text('original')
+        project = self.create()
+        path = '/projects/' + project.json()['project_id']
+        quota = self.change('PUT', path + '/quotas/openai', project, {'remaining': 2})
+        task = self.change('POST', path + '/tasks', quota, {
+            'title': 'Edit', 'capability': 'plan', 'preferred': project.json()['manager_id'],
+            'folder': str(source.parent), 'file': source.name, 'model': 'test-local',
+        })
+        entered, observed = threading.Event(), {}
+
+        def generate(*args):
+            token = getattr(_ACTIVE_TOKEN, 'token', None)
+            observed['token'] = token
+            entered.set()
+            token.event.wait(5)
+            observed['cancelled'] = token.is_set
+            raise CodingCancelled('stopped')
+
+        with patch('forgehq.coding.OllamaAdapter.generate', side_effect=generate):
+            started = self.change('POST', path + '/start', task)
+            self.assertTrue(entered.wait(2))
+            stopped = self.change('POST', path + '/emergency-stop', started)
+            self.assertEqual(stopped.status_code, 200)
+            time.sleep(0.2)
+        self.assertTrue(observed.get('cancelled'))
+        state = self.client.get(path + '/state', headers=self.auth).json()
+        self.assertEqual(state['tasks'][0]['state'], 'checkpointed')
+        self.assertEqual(source.read_text(), 'original')

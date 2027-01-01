@@ -164,7 +164,16 @@ function render(state) {
         attempt: task.attempt, result: "Mock result recorded by the local owner.",
       }));
     }
-    if (task.coding) item.append(element("div", "Local model � " + task.coding.model + " � " + task.coding.file));
+    if (task.coding) {
+      const testNote = Array.isArray(task.coding.test_command) ? " · Tests: " + JSON.stringify(task.coding.test_command) : "";
+      item.append(element("div", "Local model · " + task.coding.model + " · " + task.coding.file + testNote));
+    }
+    if (task.tests && task.tests.status !== "not requested") {
+      const code = Number.isInteger(task.tests.exit_code) ? " (exit " + task.tests.exit_code + ")" : "";
+      const note = task.tests.note ? "\n" + task.tests.note : "";
+      const body = task.tests.output ? "\n" + task.tests.output : "";
+      item.append(element("pre", "Project tests · " + task.tests.status + code + note + body));
+    }
     if (task.recovery) {
       item.append(element("p", "Application interrupted. Review the diff, then restore originals or complete the approved changes."));
       item.append(element("pre", task.diff));
@@ -386,9 +395,22 @@ byId("show-paths").addEventListener("change", updateOffice);
 byId("task-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const form = event.currentTarget;
-  const { title, preferred, capability, folder, file, model } = formData(form);
+  const { title, preferred, capability, folder, file, model, test_command } = formData(form);
   const dependencies = new FormData(form).getAll("dependencies");
-  change("/tasks", "POST", { title, preferred, capability, dependencies, folder: folder || null, file: file || null, model: model || null }, form);
+  let parsedTestCommand = null;
+  if (test_command) {
+    try {
+      parsedTestCommand = JSON.parse(test_command);
+    } catch {
+      notice('Test command must be a JSON array of arguments, e.g. ["python","-m","unittest"]');
+      return;
+    }
+    if (!Array.isArray(parsedTestCommand) || parsedTestCommand.length === 0) {
+      notice("Test command must be a non-empty JSON array of string arguments.");
+      return;
+    }
+  }
+  change("/tasks", "POST", { title, preferred, capability, dependencies, folder: folder || null, file: file || null, model: model || null, test_command: parsedTestCommand }, form);
 });
 byId("dispatch").addEventListener("click", () => change("/start", "POST"));
 byId("pause").addEventListener("click", () => change("/pause", "PUT", { paused: !view.state.project.paused }));

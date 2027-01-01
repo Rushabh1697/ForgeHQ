@@ -61,6 +61,7 @@ class TaskInput(Input):
     folder: Text | None = None
     file: Detail | None = None
     model: Text | None = None
+    test_command: list[Annotated[str, StringConstraints(max_length=1000)]] | None = None
 
 
 class QuotaInput(Input):
@@ -186,34 +187,58 @@ def create_app(database: str | Path, token: str) -> FastAPI:
             raise HTTPException(401, "Local session required", headers={"WWW-Authenticate": "Bearer"})
 
     router = APIRouter(dependencies=[Depends(authorize)])
-    from .coding import CodingService
+    from .coding import CodingCancelled, CodingService
     coding = CodingService(database)
     with closing(sqlite3.connect(database)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS task_coding (task TEXT PRIMARY KEY, folder TEXT, file TEXT, model TEXT, review TEXT, attempt TEXT)")
+        db.execute('CREATE TABLE IF NOT EXISTS coding_test_config (task TEXT PRIMARY KEY, command TEXT)')
+        db.execute('CREATE TABLE IF NOT EXISTS coding_test_results (review TEXT PRIMARY KEY, result TEXT)')
     jobs = set()
     jobs_lock = threading.Lock()
 
     def run_coding(dispatch):
         task = dispatch['task']
+        attempt = dispatch['attempt']
+        token = coding.register_attempt(attempt)
         try:
-            with closing(Engine(database, initialize=False)) as engine:
-                config = engine.db.execute('SELECT * FROM task_coding WHERE task=?', (task,)).fetchone()
-                if not config:
-                    return
-            review = coding.propose(config['folder'], config['file'], dispatch['title'] + '\n' + dispatch['criteria'], config['model'])
-            with closing(Engine(database, initialize=False)) as engine, engine.tx():
-                engine.apply_result(dispatch['project'], task, dispatch['attempt'], 'Local coding proposal ready for approval')
-                engine.db.execute('UPDATE task_coding SET review=?,attempt=? WHERE task=?', (review['id'], dispatch['attempt'], task))
-                engine.event(dispatch['project'], 'coding.reviewing', task, simulation=False)
+            with coding.active_token(token):
+                token.check()
+                with closing(Engine(database, initialize=False)) as engine:
+                    config = engine.db.execute('SELECT * FROM task_coding WHERE task=?', (task,)).fetchone()
+                    if not config:
+                        return
+                review = coding.propose(config['folder'], config['file'], dispatch['title'] + '\n' + dispatch['criteria'], config['model'])
+                token.check()
+                with closing(sqlite3.connect(database)) as db:
+                    test_config = db.execute('SELECT command FROM coding_test_config WHERE task=?', (task,)).fetchone()
+                if test_config:
+                    from .project_tests import run_tests
+                    try:
+                        test_result = run_tests(database, review['id'], json.loads(test_config[0]), cancel_event=token.event)
+                    except Exception as error:
+                        test_result = {'status': 'unavailable', 'output': str(error)}
+                    token.check()
+                    with closing(sqlite3.connect(database)) as db, db:
+                        db.execute('INSERT OR REPLACE INTO coding_test_results VALUES(?,?)', (review['id'], json.dumps(test_result)))
+                token.check()
+                with closing(Engine(database, initialize=False)) as engine, engine.tx():
+                    engine.apply_result(dispatch['project'], task, attempt, 'Local coding proposal ready for approval')
+                    engine.db.execute('UPDATE task_coding SET review=?,attempt=? WHERE task=?', (review['id'], attempt, task))
+                    engine.event(dispatch['project'], 'coding.reviewing', task, simulation=False)
+        except CodingCancelled:
+            return
         except Exception:
+            if token.is_set:
+                return
             with closing(Engine(database, initialize=False)) as engine:
                 try:
-                    engine.apply_result(dispatch['project'], task, dispatch['attempt'], 'Coding failed or was interrupted. Check Ollama and the selected file.', outcome='failed')
+                    engine.apply_result(dispatch['project'], task, attempt, 'Coding failed or was interrupted. Check Ollama and the selected file.', outcome='failed')
                 except PolicyError:
                     pass
         finally:
+            coding.finish_attempt(attempt)
             with jobs_lock:
-                jobs.discard(dispatch['attempt'])
+                jobs.discard(attempt)
 
 
     class CodingInput(BaseModel):
@@ -274,9 +299,14 @@ def create_app(database: str | Path, token: str) -> FastAPI:
             config = engine.db.execute('SELECT * FROM task_coding WHERE task=?', (task['id'],)).fetchone()
             if config:
                 task['coding'] = dict(config)
+                test_config = engine.db.execute('SELECT command FROM coding_test_config WHERE task=?', (task['id'],)).fetchone()
+                if test_config:
+                    task['coding']['test_command'] = json.loads(test_config[0])
                 if config['review']:
                     task['diff'] = coding.diff(config['review'], engine.db)
                     task['recovery'] = coding.interrupted(config['review'], engine.db)
+                    result = engine.db.execute('SELECT result FROM coding_test_results WHERE review=?', (config['review'],)).fetchone()
+                    task['tests'] = json.loads(result[0]) if result else ({'status': 'pending'} if test_config else {'status': 'not requested'})
         state["cursor"] = engine.event_cursor(project_id)
         return state
 
@@ -361,6 +391,7 @@ def create_app(database: str | Path, token: str) -> FastAPI:
     def add_task(request: Request, project_id: Identifier, body: TaskInput):
         def action(engine):
             data = body.model_dump()
+            test_command = data.pop('test_command')
             folder, file, model = (data.pop(key) for key in ('folder', 'file', 'model'))
             if any((folder, file, model)):
                 from .coding import selections
@@ -373,6 +404,15 @@ def create_app(database: str | Path, token: str) -> FastAPI:
             task = engine.add_task(project_id, **data)
             if folder:
                 engine.db.execute('INSERT INTO task_coding(task,folder,file,model) VALUES(?,?,?,?)', (task, folder, file, model))
+            if test_command is not None:
+                if not folder:
+                    raise HTTPException(400, 'Tests require a coding task')
+                from .project_tests import validate_command
+                try:
+                    validate_command(test_command)
+                except ValueError as error:
+                    raise HTTPException(400, str(error)) from error
+                engine.db.execute('INSERT INTO coding_test_config VALUES(?,?)', (task, json.dumps(test_command)))
             return {'task_id': task}
         return mutate(
             request, action,
@@ -414,6 +454,7 @@ def create_app(database: str | Path, token: str) -> FastAPI:
             with jobs_lock, closing(Engine(database, initialize=False)) as engine:
                 current = engine.task(project_id, dispatch['task'])
                 if engine.db.execute('SELECT 1 FROM task_coding WHERE task=?', (dispatch['task'],)).fetchone() and current['state'] == 'running' and current['attempt'] == dispatch['attempt'] and dispatch['attempt'] not in jobs:
+                    coding.register_attempt(dispatch['attempt'])
                     jobs.add(dispatch['attempt'])
                     threading.Thread(target=run_coding, args=(dispatch,), daemon=True).start()
         return response
@@ -468,14 +509,22 @@ def create_app(database: str | Path, token: str) -> FastAPI:
 
     @router.post("/projects/{project_id}/tasks/{task_id}/cancel")
     def cancel(request: Request, project_id: Identifier, task_id: Identifier):
+        cancelled_attempts = []
+
         def action(engine: Engine) -> dict:
             config = engine.db.execute('SELECT review FROM task_coding WHERE task=?', (task_id,)).fetchone()
-            if config and config['review'] and engine.task(project_id, task_id)['state'] == 'reviewing':
+            task = engine.task(project_id, task_id)
+            if config and task['state'] == 'running' and task['attempt']:
+                cancelled_attempts.append(task['attempt'])
+            if config and config['review'] and task['state'] == 'reviewing':
                 coding.decide(config['review'], False, connection=engine.db)
             engine.cancel(project_id, task_id)
             return {"state": "cancelled"}
 
-        return mutate(request, action, project_id=project_id)
+        response = mutate(request, action, project_id=project_id)
+        for attempt in cancelled_attempts:
+            coding.cancel_attempt(attempt)
+        return response
 
     @router.post("/projects/{project_id}/tasks/{task_id}/fallback")
     def fallback(request: Request, project_id: Identifier, task_id: Identifier, body: FallbackInput):
@@ -495,11 +544,21 @@ def create_app(database: str | Path, token: str) -> FastAPI:
 
     @router.post("/projects/{project_id}/emergency-stop")
     def emergency_stop(request: Request, project_id: Identifier):
+        stopped_attempts = []
+
         def action(engine: Engine) -> dict:
+            rows = engine.db.execute(
+                "SELECT t.attempt FROM tasks t JOIN task_coding c ON c.task=t.id WHERE t.project=? AND t.state='running' AND t.attempt IS NOT NULL",
+                (project_id,),
+            ).fetchall()
+            stopped_attempts.extend(row[0] for row in rows)
             engine.emergency_stop(project_id)
             return {"paused": True}
 
-        return mutate(request, action, project_id=project_id)
+        response = mutate(request, action, project_id=project_id)
+        for attempt in stopped_attempts:
+            coding.cancel_attempt(attempt)
+        return response
 
     def check_cursor(project_id: str, after: int) -> tuple[bool, int]:
         with closing(Engine(database, initialize=False)) as engine:
