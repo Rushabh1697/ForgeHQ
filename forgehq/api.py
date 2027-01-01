@@ -346,16 +346,11 @@ def create_app(database: str | Path, token: str) -> FastAPI:
             data = body.model_dump()
             folder, file, model = (data.pop(key) for key in ('folder', 'file', 'model'))
             if any((folder, file, model)):
-                from .coding import selected_file
+                from .coding import selections
                 if not all((folder, file, model)):
-                    raise HTTPException(400, 'Provide folder, file and local model together')
+                    raise HTTPException(400, 'Provide folder, files and local model together')
                 try:
-                    names = file.splitlines()
-                    if not 1 <= len(names) <= 12:
-                        raise ValueError('Select 1 to 12 files')
-                    paths = [selected_file(folder, name) for name in names]
-                    if len(set(paths)) != len(paths):
-                        raise ValueError('Duplicate file selection')
+                    selections(folder, file)
                 except ValueError as error:
                     raise HTTPException(400, str(error)) from error
             task = engine.add_task(project_id, **data)

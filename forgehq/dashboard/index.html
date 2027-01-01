@@ -100,7 +100,7 @@
             <fieldset><legend>Real local coding (optional)</legend>
             <p>The employee uses this local model. Review is required before applying changes.</p>
             <label>Project folder <input name="folder" placeholder="C:\projects\app"></label>
-            <label>Files within folder, one per line <textarea name="file" placeholder="src/main.py&#10;tests/test_main.py"></textarea></label>
+            <label>Files within folder, one per line. Prefix + for create or - for delete <textarea name="file" placeholder="src/main.py&#10;+ src/new.py&#10;- src/old.py"></textarea></label>
             <label>Local Ollama model <input name="model" placeholder="qwen3.5:4b"></label>
             </fieldset>
             <label>Task<input name="title" required maxlength="200"></label>

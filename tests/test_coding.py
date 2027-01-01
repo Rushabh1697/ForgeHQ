@@ -10,6 +10,52 @@ class Adapter:
 
 
 class CodingTests(unittest.TestCase):
+    def mixed_review(self):
+        from unittest.mock import Mock
+        self.service.adapter = Mock()
+        self.service.adapter.generate.return_value = {'app.py': None, 'created.py': 'new content'}
+        return self.service.propose(str(self.root), '- app.py\n+ created.py', 'Replace the module', 'test')
+
+    def test_create_delete_review_and_approval(self):
+        review = self.mixed_review()
+        self.assertIn('DELETE app.py', review['diff'])
+        self.assertIn('CREATE created.py', review['diff'])
+        self.assertTrue(self.file.exists())
+        self.assertFalse((self.root / 'created.py').exists())
+        self.service.decide(review['id'], True)
+        self.assertFalse(self.file.exists())
+        self.assertEqual((self.root / 'created.py').read_text(), 'new content')
+
+    def test_create_conflict_blocks_deletion(self):
+        review = self.mixed_review()
+        (self.root / 'created.py').write_text('owner content')
+        with self.assertRaises(ValueError):
+            self.service.decide(review['id'], True)
+        self.assertTrue(self.file.exists())
+        self.assertEqual((self.root / 'created.py').read_text(), 'owner content')
+
+    def test_create_failure_restores_deleted_file(self):
+        from unittest.mock import patch
+        review = self.mixed_review()
+        before = self.file.read_bytes()
+        with patch('forgehq.coding.os.link', side_effect=OSError('create failed')):
+            with self.assertRaises(OSError):
+                self.service.decide(review['id'], True)
+        self.assertEqual(self.file.read_bytes(), before)
+        self.assertFalse((self.root / 'created.py').exists())
+
+    def test_reject_create_delete(self):
+        review = self.mixed_review()
+        self.service.decide(review['id'], False)
+        self.assertTrue(self.file.exists())
+        self.assertFalse((self.root / 'created.py').exists())
+
+    def test_create_path_validation(self):
+        from forgehq.coding import selections
+        for name in ['+ ../outside.py', '+ .env', '+ app.py', '+ missing/child.py', '- missing.py', '+ C:/outside.py']:
+            with self.assertRaises(ValueError):
+                selections(str(self.root), name)
+
     def test_multiple_files_share_context_and_stale_check(self):
         from unittest.mock import Mock
         other = self.root / 'other.py'
