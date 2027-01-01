@@ -1,5 +1,5 @@
 """Local, review-first coding. The model receives one explicitly selected text file."""
-from contextlib import closing
+from contextlib import closing, nullcontext
 import difflib
 import json
 import os
@@ -69,8 +69,8 @@ class CodingService:
         diff = ''.join(difflib.unified_diff(before.decode().splitlines(True), after.decode().splitlines(True), fromfile=name, tofile=name))
         return dict(id=ident, diff=diff, status='pending', simulation=False)
 
-    def decide(self, ident, approve):
-        with self.lock, closing(sqlite3.connect(self.database)) as db, db:
+    def decide(self, ident, approve, connection=None):
+        with self.lock, (nullcontext(connection) if connection is not None else closing(sqlite3.connect(self.database))) as db, (nullcontext() if connection is not None else db):
             row = db.execute('SELECT folder,name,before,after,status FROM coding_reviews WHERE id=?', (ident,)).fetchone()
             if not row or row[4] != 'pending':
                 raise ValueError('Review is missing or already resolved')

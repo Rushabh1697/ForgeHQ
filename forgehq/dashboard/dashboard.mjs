@@ -159,12 +159,16 @@ function render(state) {
       item.append(approval);
     }
     if (task.result) item.append(element("span", task.result, "task-result"));
-    if (task.state === "running") {
+    if (task.state === "running" && !task.coding) {
       item.append(taskButton("Report simulated result", taskPath + "/result", {
         attempt: task.attempt, result: "Mock result recorded by the local owner.",
       }));
     }
-    if (task.state === "reviewing") item.append(taskButton("Accept result", taskPath + "/accept"));
+    if (task.coding) item.append(element("div", "Local model · " + task.coding.model + " · " + task.coding.file));
+    if (task.state === "reviewing") {
+      if (task.coding) item.append(element("pre", task.diff || "No file changes proposed."));
+      item.append(taskButton(task.coding ? "Approve and apply changes" : "Accept result", taskPath + "/accept"));
+    }
     if (!["completed", "cancelled", "failed"].includes(task.state)) item.append(taskButton("Cancel task", taskPath + "/cancel"));
     list.append(item);
   }
@@ -376,9 +380,9 @@ byId("show-paths").addEventListener("change", updateOffice);
 byId("task-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const form = event.currentTarget;
-  const { title, preferred, capability } = formData(form);
+  const { title, preferred, capability, folder, file, model } = formData(form);
   const dependencies = new FormData(form).getAll("dependencies");
-  change("/tasks", "POST", { title, preferred, capability, dependencies }, form);
+  change("/tasks", "POST", { title, preferred, capability, dependencies, folder: folder || null, file: file || null, model: model || null }, form);
 });
 byId("dispatch").addEventListener("click", () => change("/start", "POST"));
 byId("pause").addEventListener("click", () => change("/pause", "PUT", { paused: !view.state.project.paused }));

@@ -71,7 +71,15 @@ Owner: Pixel Forge. ChatGPT is the default manager, Gemini handles high-volume r
 - Conservative reservations reduce corridor throughput. This remains simulation-only.
 
 ## Next task
-Connect approved local coding requests to scheduler attempts and office events. Add multi-file reviews and recovery after interrupted application.
+Add multi-file reviews, interruption recovery and cancellation of in-flight model computation.
+
+## Office coding dispatch (FH-011)
+
+- Added optional folder, file and local Ollama model fields to office tasks. Scheduler selection, prerequisites, approved fallback and capacity gates still apply. Dispatch starts generation in a background worker with a ten-minute attempt lease. The selected local model executes for the assigned employee, irrespective of the employee's provider label.
+- Durable task metadata links proposals to tasks. Task snapshots include diffs. Normal result and review events update employee animation through WebSockets. Approval on the task applies the proposal before completing the task. Manual mock results and standalone proposal approval cannot bypass a coding task's review. Cancel rejects a pending proposal, and late results cannot revive cancelled attempts.
+- Existing tasks remain simulated. Capacity values remain owner-entered scheduling limits. Cancellation invalidates output without interrupting Ollama. A process restart leaves work for normal lease recovery. Existing single-file and crash-reconciliation limitations remain.
+- Automated integration coverage exercises dispatch, review, unchanged files before approval, stale-file conflicts, approval bypass prevention and cancellation during generation. Uses a deterministic adapter so tests require no live model or user project changes.
+- All 40 Python tests and four Node tests passed, along with dashboard syntax and whitespace checks.
 
 ## Local coding adapter (FH-010)
 

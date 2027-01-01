@@ -97,6 +97,12 @@
         <details>
           <summary>Queue task</summary>
           <form id="task-form" class="inline-form">
+            <fieldset><legend>Real local coding (optional)</legend>
+            <p>The employee uses this local model. Review is required before applying changes.</p>
+            <label>Project folder <input name="folder" placeholder="C:\projects\app"></label>
+            <label>File within folder <input name="file" placeholder="src/main.py"></label>
+            <label>Local Ollama model <input name="model" placeholder="qwen3.5:4b"></label>
+            </fieldset>
             <label>Task<input name="title" required maxlength="200"></label>
             <label>Employee<select name="preferred" id="task-employee" required></select></label>
             <label>Capability<select name="capability" id="task-capability" required></select></label>
