@@ -53,7 +53,7 @@ el('coding-form').onsubmit = event => {
     el('test-results').textContent = '';
     el('status').textContent = 'Generating a proposal. Your file is unchanged.';
     const data = Object.fromEntries(new FormData(event.target));
-    if (data.adapter === 'codex') data.model = 'codex' + (data.model ? ':' + data.model : '');
+    if (data.adapter !== 'ollama') data.model = data.adapter + (data.model ? ':' + data.model : '');
     delete data.adapter;
     proposal = await call('/coding/proposals', data);
     el('diff').textContent = proposal.diff || 'No changes proposed.';

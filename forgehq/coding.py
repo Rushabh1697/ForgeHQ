@@ -333,6 +333,9 @@ class CodingService:
             raise ValueError('Selected files exceed 200 KB total')
         texts = {item: content.decode('utf-8') if content is not None else None for item, content in originals.items()}
         adapter = self.adapter
+        if model == 'antigravity' or model.startswith('antigravity:'):
+            from .antigravity_adapter import AntigravityAdapter
+            adapter = AntigravityAdapter()
         if model == 'codex' or model.startswith('codex:'):
             from .codex_adapter import CodexAdapter
             adapter = CodexAdapter()

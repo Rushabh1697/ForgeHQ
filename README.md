@@ -92,3 +92,9 @@ On the standalone coding page, generate a proposal, enter test arguments as a JS
 Choose **Codex CLI** in the coding task form or standalone coding page. Leave Model blank to use the CLI default, or supply a Codex model name. API callers use `codex` or `codex:<model>` in the model field. Install and sign in to Codex CLI first. Selected contents and instructions are sent through your Codex account and may consume its usage allowance.
 
 The adapter invokes Codex 0.179-compatible structured-output flags in a temporary workspace with a read-only sandbox, user config ignored, and shell, browser, connectors and subagents disabled. It returns proposed content into the existing multi-file review, test and recovery flow. It does not run an autonomous shell-editing session. Approval still controls writes to your project. Cancellation terminates the CLI process, and requests time out after four minutes.
+
+## Antigravity employees
+
+Choose **Antigravity CLI** in either coding form. Leave Model blank for the CLI default or enter an Antigravity model name. API callers use `antigravity` or `antigravity:<model>`. Install `agy` and sign in first. Selected contents and task instructions are sent through that account and use its quota.
+
+The adapter uses Antigravity 1.6.7-compatible headless structured output in a temporary workspace with strict tool permissions, outside-workspace access disabled, slash expansion disabled and no shared server attachment. No tool approvals are granted. It returns proposals through the same review, test and recovery workflow. This is proposal generation rather than an autonomous shell-editing session. CLI account configuration, global customizations and conversation retention remain managed by Antigravity. Timeout/cancellation terminates the launched process tree on Windows.

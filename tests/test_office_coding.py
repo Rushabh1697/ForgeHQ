@@ -33,6 +33,11 @@ class OfficeCodingTest(test_api.ApiTest):
         self.assertIsNone(state['tasks'][0]['coding']['review'])
         self.assertEqual(source.read_text(), 'original')
 
+    def test_antigravity_dispatch_review_approval(self):
+        self.adapter_model = 'antigravity'
+        self.adapter_target = 'forgehq.antigravity_adapter.AntigravityAdapter.generate'
+        self.test_dispatch_review_approval()
+
     def test_dispatch_review_approval(self):
         source = self.database.parent / 'source.py'
         source.write_text('before')
@@ -43,11 +48,11 @@ class OfficeCodingTest(test_api.ApiTest):
         quota = self.change('PUT', path + '/quotas/openai', project, {'remaining': 3})
         task = self.change('POST', path + '/tasks', quota, {
             'title': 'Edit source', 'capability': 'plan', 'preferred': project.json()['manager_id'],
-            'folder': str(source.parent), 'file': source.name + '\n- ' + other.name + '\n+ new.py', 'model': 'codex',
+            'folder': str(source.parent), 'file': source.name + '\n- ' + other.name + '\n+ new.py', 'model': getattr(self, 'adapter_model', 'codex'),
         })
         self.assertEqual(task.status_code, 201, task.text)
         task_path = path + '/tasks/' + task.json()['task_id']
-        with patch('forgehq.codex_adapter.CodexAdapter.generate', return_value={'source.py': 'after', 'other.py': None, 'new.py': 'new module'}) as model:
+        with patch(getattr(self, 'adapter_target', 'forgehq.codex_adapter.CodexAdapter.generate'), return_value={'source.py': 'after', 'other.py': None, 'new.py': 'new module'}) as model:
             started = self.change('POST', path + '/start', task)
             self.assertEqual(started.status_code, 200)
             for _ in range(100):

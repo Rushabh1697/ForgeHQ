@@ -410,7 +410,7 @@ byId("task-form").addEventListener("submit", (event) => {
       return;
     }
   }
-  change("/tasks", "POST", { title, preferred, capability, dependencies, folder: folder || null, file: file || null, model: adapter === "codex" ? "codex" + (model ? ":" + model : "") : model || null, test_command: parsedTestCommand }, form);
+  change("/tasks", "POST", { title, preferred, capability, dependencies, folder: folder || null, file: file || null, model: adapter !== "ollama" ? adapter + (model ? ":" + model : "") : model || null, test_command: parsedTestCommand }, form);
 });
 byId("dispatch").addEventListener("click", () => change("/start", "POST"));
 byId("pause").addEventListener("click", () => change("/pause", "PUT", { paused: !view.state.project.paused }));
