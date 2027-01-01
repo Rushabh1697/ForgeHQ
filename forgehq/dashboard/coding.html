@@ -6,22 +6,22 @@
 <form id="coding-form">
 <label>Local session token <input id="session" type="password" autocomplete="off"></label>
 <label>Project folder <input name="folder" required placeholder="C:\projects\my-app"></label>
-<label>Coding adapter <select name="adapter"><option value="ollama">Local Ollama</option><option value="codex">Codex CLI</option><option value="antigravity">Antigravity CLI</option></select></label>
+<label>Coding adapter <select id="adapter" name="adapter"><option value="ollama">Local Ollama</option><option value="codex">Codex CLI</option><option value="antigravity">Antigravity CLI</option></select></label>
 <p class="muted">Local Ollama stays on your machine. Codex CLI and Antigravity CLI send project text and instructions through your signed-in account. Changes always require approval.</p>
-<label>Model (optional for CLI adapters) <input name="model" placeholder="qwen3.5:4b"></label>
+<label>Model (optional for CLI adapters) <input id="model" name="model" placeholder="qwen3.5:4b"></label>
 <label>Requested change <textarea name="instruction" required rows="4" placeholder="Describe what you want changed in this project"></textarea></label>
 <details>
 <summary>Optional: limit to specific files</summary>
 <label>Relative file paths, one per line. Prefix + for create or - for delete <textarea name="name" placeholder="src/main.py&#10;+ src/new.py&#10;- src/old.py"></textarea></label>
 </details>
 <button>Generate proposed change</button></form>
-<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:20px">
+<p id="status" role="status"></p>
+<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
 <button id="load-proposals" type="button" class="secondary">Load saved proposals</button>
 <button id="load-recovery" type="button" class="secondary">Find interrupted changes</button>
 </div>
 <div id="saved-proposals"></div>
 <div id="recoveries"></div>
-<p id="status" role="status"></p>
 <p id="summary" class="muted" hidden></p>
 <pre id="diff" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
 <div id="review" hidden>
@@ -33,4 +33,4 @@
 <button id="run-tests" type="button">Run or re-run isolated tests</button>
 <pre id="test-results" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
 <button id="approve">Approve and apply changes</button> <button id="reject" class="danger">Reject</button></div>
-</main><script type="module" src="/dashboard/coding.mjs?v=fh022-folder-mode"></script></body></html>
+</main><script type="module" src="/dashboard/coding.mjs?v=fh023-folders-errors"></script></body></html>

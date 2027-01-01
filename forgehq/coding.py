@@ -107,10 +107,12 @@ PROJECT_EXCLUDED_DIRS = {
 }
 PROJECT_EXCLUDED_FILES = {
     'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lockb',
-    'poetry.lock', 'cargo.lock', 'uv.lock',
+    'poetry.lock', 'cargo.lock', 'uv.lock', 'pubspec.lock',
+    'local.properties', 'gradlew', 'gradlew.bat',
+    'gradle-wrapper.properties', 'generatedpluginregistrant.java',
 }
 PROJECT_EXCLUDED_SUFFIXES = (
-    '.pem', '.key', '.pfx',
+    '.pem', '.key', '.pfx', '.lock', '.iml',
     '.sqlite', '.sqlite3', '.sqlite3-wal', '.sqlite3-shm', '.sqlite3-journal',
     '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.svg',
     '.woff', '.woff2', '.ttf', '.otf', '.pdf', '.zip', '.tar', '.gz', '.7z',
@@ -211,14 +213,16 @@ def scan_project(
                 omitted += 1
             if stat.st_size <= max_file_bytes:
                 depth = rel.count('/')
-                candidates.append((depth, stat.st_size, rel, path))
+                lower_rel = rel.lower()
+                is_wrapper = any(seg in lower_rel for seg in ('/android/', '/ios/', '/macos/', '/linux/', '/windows/'))
+                candidates.append((1 if is_wrapper else 0, depth, stat.st_size, rel, path))
             else:
                 omitted += 1
     candidates.sort()
     files: dict[str, str] = {}
     originals: dict[str, bytes] = {}
     total = 0
-    for _, size, rel, path in candidates:
+    for _, _, size, rel, path in candidates:
         if len(files) >= max_files or total + size > max_total_bytes:
             omitted += 1
             continue
@@ -399,7 +403,7 @@ class OllamaAdapter:
         return content
 
 
-def selected_file(folder, relative, create=False):
+def selected_file(folder, relative, create=False, allow_missing_parents=False):
     root = Path(folder)
     name = Path(relative)
     if not root.is_absolute() or not root.is_dir() or name.is_absolute() or not name.parts:
@@ -409,11 +413,15 @@ def selected_file(folder, relative, create=False):
             raise ValueError('Hidden, secret and traversal paths are excluded')
     path = root / name
     for ancestor in [path, *path.parents]:
-        if ancestor.is_symlink() or (hasattr(ancestor, 'is_junction') and ancestor.is_junction()):
+        if ancestor.exists() and (ancestor.is_symlink() or (hasattr(ancestor, 'is_junction') and ancestor.is_junction())):
             raise ValueError('Linked paths are excluded')
     if create:
-        if path.exists() or not path.parent.is_dir():
+        if path.exists():
+            raise ValueError('New file must be absent: ' + str(relative))
+        if not path.parent.is_dir() and not allow_missing_parents:
             raise ValueError('New file must be absent and its parent folder must exist')
+        if not path.resolve().is_relative_to(root.resolve()):
+            raise ValueError('New file must stay inside the project folder')
         return path.resolve()
     if not path.is_file() or path.stat().st_nlink != 1 or path.stat().st_size > 200_000:
         raise ValueError('Choose an existing text file under 200 KB without hard links')
@@ -524,7 +532,7 @@ class CodingService:
             if not isinstance(raw_path, str) or not raw_path.strip() or operation not in ('edit', 'create', 'delete'):
                 raise ValueError('Invalid change entry in proposal')
             rel = Path(raw_path).as_posix()
-            target = selected_file(folder, rel, create=(operation == 'create'))
+            target = selected_file(folder, rel, create=(operation == 'create'), allow_missing_parents=True)
             if target in seen:
                 raise ValueError('Duplicate path in proposal: ' + rel)
             seen.add(target)
@@ -612,12 +620,22 @@ class CodingService:
             folder, name, before, after, _ = row
             if approve:
                 rows = db.execute('SELECT name,before,after FROM coding_files WHERE review=? ORDER BY name', (ident,)).fetchall() or [(name, before, after)]
-                files = [(selected_file(folder, item, create=old is None), old, new) for item, old, new in rows]
+                files = [(selected_file(folder, item, create=old is None, allow_missing_parents=(old is None)), old, new) for item, old, new in rows]
                 if any(path.read_bytes() != old for path, old, new in files if old is not None):
                     raise ValueError('A file changed since review. Generate a new proposal.')
                 self.record(ident, folder, rows, 'finish')
-                staged, backups, applied = [], [], []
+                staged, backups, applied, created_dirs = [], [], [], []
+                def ensure_parent(path):
+                    missing = []
+                    parent = path.parent
+                    while not parent.exists():
+                        missing.append(parent)
+                        parent = parent.parent
+                    for directory in reversed(missing):
+                        directory.mkdir(exist_ok=False)
+                        created_dirs.append(directory)
                 def stage(path, content):
+                    ensure_parent(path)
                     fd, temporary = tempfile.mkstemp(dir=path.parent)
                     with os.fdopen(fd, 'wb') as stream:
                         stream.write(content)
@@ -644,11 +662,22 @@ class CodingService:
                             files[index][0].unlink()
                         else:
                             os.replace(backups[index], files[index][0])
+                    for directory in reversed(created_dirs):
+                        try:
+                            directory.rmdir()
+                        except OSError:
+                            pass
                     raise
                 finally:
                     for temporary in staged + backups:
                         if temporary is not None and os.path.exists(temporary):
                             os.unlink(temporary)
+                    if not applied:
+                        for directory in reversed(created_dirs):
+                            try:
+                                directory.rmdir()
+                            except OSError:
+                                pass
             status = 'applied' if approve else 'rejected'
             db.execute('UPDATE coding_reviews SET status=? WHERE id=?', (status, ident))
             return dict(status=status, simulation=False)
@@ -680,7 +709,7 @@ class CodingService:
             files = []
             for name, old, new in rows:
                 candidate = Path(folder) / name
-                path = selected_file(folder, name, create=not candidate.exists())
+                path = selected_file(folder, name, create=not candidate.exists(), allow_missing_parents=not candidate.exists())
                 current = path.read_bytes() if path.exists() else None
                 if current not in (old, new):
                     raise ValueError('Recovery conflict in ' + name + '. Preserve your external edits before recovery.')
@@ -692,6 +721,7 @@ class CodingService:
                 if desired is None:
                     path.unlink()
                     continue
+                path.parent.mkdir(parents=True, exist_ok=True)
                 fd, temporary = tempfile.mkstemp(dir=path.parent)
                 try:
                     with os.fdopen(fd, 'wb') as stream:

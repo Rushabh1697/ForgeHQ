@@ -65,3 +65,12 @@ class AntigravityTests(unittest.TestCase):
         with patch('forgehq.antigravity_adapter.shutil.which', return_value='agy'), patch('forgehq.antigravity_adapter.subprocess.Popen', side_effect=launch):
             result = AntigravityAdapter().generate('antigravity', 'Edit', PROJECT_MODE_NAME, {'tree': ['a.py'], 'files': {'a.py': 'before'}, 'omitted_count': 0})
         self.assertEqual(result, payload)
+
+    def test_timeout_stderr_reports_clear_error(self):
+        def launch(args, **kwargs):
+            kwargs['stderr'].write(b'AGY_ERROR: {"reason":"print_timeout","status":"DEADLINE_EXCEEDED"}\n')
+            return Mock(poll=Mock(return_value=0), returncode=0)
+
+        with patch('forgehq.antigravity_adapter.shutil.which', return_value='agy'), patch('forgehq.antigravity_adapter.subprocess.Popen', side_effect=launch):
+            with self.assertRaisesRegex(ValueError, 'timed out'):
+                AntigravityAdapter().generate('antigravity', 'Edit', 'a.py', 'before')

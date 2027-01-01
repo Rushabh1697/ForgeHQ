@@ -160,3 +160,12 @@ Record date, task ID, changes/files, decisions, tests and results, outstanding r
 - Made file lists optional on both `/coding` (collapsed under `<details>`) and the office task form (showing `Whole folder` when empty).
 - Added unit/API/adapter tests covering whole-folder scanning, mixed edit/create/delete proposals, `no_changes` handling, unscanned secret-path rejection, adapter-aware API errors, and office whole-folder dispatch.
 - Verified 84 Python tests (83 in sandbox + `test_hard_link_rejected` outside sandbox), 4 Node tests, `node --check`, and UTF-8 validity.
+
+## Whole-folder subfolder creation, wrapper filtering, and CLI diagnostics (FH-023)
+
+- Diagnosed a real `POST /coding/proposals` 400 on `phone-talkie`: Android/Flutter boilerplate (`pubspec.lock`, `local.properties`, `gradlew`, `*.iml`) consumed the 60-file scan budget (omitting 5 real files), `selected_file(create=True)` rejected new nested subfolders (such as `apps/receiver/test/...`), and `antigravity_adapter.py` hid timeout `stderr` messages.
+- Excluded lockfiles (`*.lock`, `pubspec.lock`), machine/IDE/wrapper files (`local.properties`, `gradlew`, `gradlew.bat`, `gradle-wrapper.properties`, `*.iml`, `GeneratedPluginRegistrant.java`), and prioritized core source files over platform wrapper dirs in `scan_project`.
+- Added `allow_missing_parents=True` for whole-folder creates and `decide()`/`recover()` parent directory creation (with rollback cleanup of newly created empty dirs) while preserving strict manual `+ missing/child.py` rejection.
+- Hardened `antigravity_adapter.py` to capture `stderr`, report explicit timeout errors, and skip non-JSON stdout lines; added server-side logging on coding 400 responses in `api.py`.
+- Updated `coding.html` and `coding.mjs` to place `#status` directly below the submit button with color-coded info/error/ok styling and dynamic **Model** placeholder text (`qwen3.5:4b` for Ollama, `Optional — leave blank for CLI default` for CLI adapters).
+- Verified 86 Python tests (85 in sandbox + `test_hard_link_rejected` outside sandbox), 4 Node tests, `node --check`, and `phone-talkie` scan (`57/57` files, `0` omitted).

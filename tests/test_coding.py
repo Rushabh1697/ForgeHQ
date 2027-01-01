@@ -455,3 +455,29 @@ with patch('forgehq.coding.os.replace', side_effect=crash):
                 self.assertIn(expected, resp.json()['detail'])
                 if model != 'qwen3.5:4b':
                     self.assertNotIn('Ollama', resp.json()['detail'])
+
+    def test_whole_folder_creates_nested_subfolder_and_skips_wrappers(self):
+        from unittest.mock import Mock
+        from forgehq.coding import scan_project
+
+        project = self.root / 'flutter-app'
+        (project / 'android').mkdir(parents=True)
+        (project / 'lib').mkdir(parents=True)
+        (project / 'lib' / 'main.dart').write_bytes(b'void main() {}\n')
+        (project / 'pubspec.lock').write_bytes(b'lock')
+        (project / 'android' / 'local.properties').write_bytes(b'sdk.dir=C:/sdk')
+        (project / 'android' / 'gradlew').write_bytes(b'#!/bin/sh')
+        (project / 'app.iml').write_bytes(b'<module/>')
+
+        scanned = scan_project(project)
+        self.assertEqual(list(scanned['files']), ['lib/main.dart'])
+
+        self.service.adapter = Mock()
+        self.service.adapter.generate.return_value = {
+            'summary': 'Added nested test file',
+            'changes': [{'path': 'apps/receiver/test/audio.test.ts', 'operation': 'create', 'content': 'export {};\n'}],
+        }
+        review = self.service.propose(str(project), '', 'Add test', 'test-local')
+        self.assertFalse((project / 'apps').exists())
+        self.service.decide(review['id'], True)
+        self.assertEqual((project / 'apps' / 'receiver' / 'test' / 'audio.test.ts').read_bytes(), b'export {};\n')

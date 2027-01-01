@@ -35,9 +35,23 @@ async function call(url, body) {
   return result;
 }
 
+function setStatus(message, tone = 'info') {
+  const node = el('status');
+  node.textContent = message;
+  node.style.color = tone === 'error' ? '#ffdce7' : tone === 'ok' ? '#a4edcd' : '#ffcf95';
+}
+
+function updateModelPlaceholder() {
+  const adapter = el('adapter').value;
+  el('model').placeholder = adapter === 'ollama' ? 'qwen3.5:4b' : 'Optional — leave blank for CLI default';
+}
+
+el('adapter').onchange = updateModelPlaceholder;
+updateModelPlaceholder();
+
 async function busy(action) {
   document.querySelectorAll('button').forEach(b => b.disabled = true);
-  try { await action(); } catch (error) { el('status').textContent = error.message; }
+  try { await action(); } catch (error) { setStatus(error.message, 'error'); }
   finally { document.querySelectorAll('button').forEach(b => b.disabled = false); }
 }
 
@@ -169,20 +183,20 @@ el('coding-form').onsubmit = event => {
     if (chosenAdapter !== 'ollama') data.model = chosenAdapter + (data.model ? ':' + data.model : '');
     delete data.adapter;
     data.name = (data.name || '').trim();
-    el('status').textContent = 'Generating proposal with ' + label + '. Your project files are unchanged.';
+    setStatus('Generating proposal with ' + label + '. Your project files are unchanged.', 'info');
     proposal = await call('/coding/proposals', data);
     showSummary(proposal.summary || '');
     if (proposal.status === 'no_changes' || !proposal.id) {
       el('diff').textContent = 'No file changes proposed.';
       setProposalActionsVisible(false);
       el('review').hidden = true;
-      el('status').textContent = 'No changes proposed by ' + label + '.';
+      setStatus('No changes proposed by ' + label + '.', 'ok');
       return;
     }
     el('diff').textContent = proposal.diff || 'No changes proposed.';
     el('review').hidden = !proposal.diff;
     setProposalActionsVisible(Boolean(proposal.diff));
-    el('status').textContent = 'Review the diff from ' + label + ' before approving.';
+    setStatus('Review the diff from ' + label + ' before approving.', 'ok');
     loadProposals(false).catch(() => {});
   });
 };

@@ -388,7 +388,9 @@ def create_app(database: str | Path, token: str) -> FastAPI:
             return coding.propose(body.folder, body.name, body.instruction, body.model)
         except Exception as error:
             label = adapter_label(body.model)
-            raise HTTPException(400, f'Could not generate proposal with {label}. Check the project folder, instruction, and adapter setup. {error}') from error
+            message = f'Could not generate proposal with {label}. Check the project folder, instruction, and adapter setup. {error}'
+            print(f'[ForgeHQ coding error] {message}', flush=True)
+            raise HTTPException(400, message) from error
 
     @router.post('/coding/proposals/{review_id}')
     def coding_decision(review_id: str, body: CodingDecision):

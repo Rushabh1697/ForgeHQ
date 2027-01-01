@@ -38,10 +38,10 @@ class AntigravityAdapter:
             args = [binary, '--no-server', '--sandbox', '--disable-slash-commands', '--settings', json.dumps(settings), '--input-format', 'stream-json', '--output-format', 'stream-json', '--json-schema', str(schema_path), '--print-timeout', '240s', '--log-file', str(Path(folder) / 'cli.log')]
             if model.startswith('antigravity:') and model[12:]:
                 args += ['--model', model[12:]]
-            with tempfile.TemporaryFile() as source, tempfile.TemporaryFile() as output:
+            with tempfile.TemporaryFile() as source, tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
                 source.write((json.dumps({'event': 'user', 'message': {'content': prompt}}) + '\n').encode())
                 source.seek(0)
-                process = subprocess.Popen(args, cwd=folder, stdin=source, stdout=output, stderr=subprocess.DEVNULL)
+                process = subprocess.Popen(args, cwd=folder, stdin=source, stdout=output, stderr=errors)
                 deadline = time.monotonic() + 250
                 try:
                     while process.poll() is None:
@@ -52,13 +52,24 @@ class AntigravityAdapter:
                         time.sleep(0.1)
                     if token:
                         token.check()
+                    errors.seek(0)
+                    err_text = errors.read(4096).decode('utf-8', errors='replace')
+                    if 'print timeout' in err_text.lower() or 'deadline_exceeded' in err_text.lower():
+                        raise ValueError('Antigravity CLI timed out before finishing. Try limiting the task to specific files or a smaller request.')
                     if process.returncode != 0:
                         raise ValueError('Antigravity failed. Check CLI sign-in, permissions, model access and quota.')
                     output.seek(0)
                     raw = output.read(2_000_001)
                     if len(raw) > 2_000_000:
                         raise ValueError('Oversized Antigravity output')
-                    results = [event['result'] for line in raw.splitlines() if (event := json.loads(line)).get('event') == 'result']
+                    results = []
+                    for line in raw.splitlines():
+                        try:
+                            event = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        if event.get('event') == 'result':
+                            results.append(event['result'])
                     if len(results) != 1 or results[0].get('status') != 'SUCCESS':
                         raise ValueError('Antigravity did not complete a successful proposal')
                     result = results[0].get('structured_output')
