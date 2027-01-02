@@ -18,7 +18,7 @@ from fastapi import (
     APIRouter, Depends, FastAPI, HTTPException, Query, Request, WebSocket,
     WebSocketDisconnect,
 )
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -144,7 +144,7 @@ def create_app(database: str | Path, token: str) -> FastAPI:
 
     @app.get("/", include_in_schema=False)
     def dashboard_page():
-        return FileResponse(dashboard / "index.html")
+        return FileResponse(dashboard / "index.html", headers={"Cache-Control": "no-store"})
 
     @app.get("/office-art/{asset}", include_in_schema=False)
     def office_art(asset: Literal["office", "chatgpt", "gemini", "antigravity", "codex", "claude", "qwen"]):
@@ -405,7 +405,7 @@ def create_app(database: str | Path, token: str) -> FastAPI:
 
     @app.get('/coding')
     def coding_page():
-        return FileResponse(dashboard / 'coding.html')
+        return RedirectResponse('/#project-work', status_code=307)
 
     from .studio_jobs import StudioJobs
     studio_jobs = StudioJobs(coding)
@@ -428,6 +428,10 @@ def create_app(database: str | Path, token: str) -> FastAPI:
             return studio_jobs.start(body)
         except ValueError as error:
             raise HTTPException(409, str(error)) from error
+
+    @router.get('/coding/jobs')
+    def studio_activity():
+        return studio_jobs.activity()
 
     @router.get('/coding/jobs/{job_id}')
     def studio_job(job_id: str):

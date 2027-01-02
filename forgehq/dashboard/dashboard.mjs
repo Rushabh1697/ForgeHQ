@@ -1,3 +1,4 @@
+import { codingWorkers } from "./office-workers.mjs";
 const byId = (id) => document.getElementById(id);
 // Private browsing and storage restrictions must not prevent sign-in.
 const session = {
@@ -9,7 +10,7 @@ const view = {
   token: session.get(),
   project: "", generation: 0, etag: "", state: null, cursor: 0,
   socket: null, reconnect: null, refreshTimer: null, busy: false,
-  office: null, officeLoading: null,
+  office: null, officeLoading: null, codingJobs: [], pollingJobs: false, codingSignature: null,
 };
 
 const notice = (text) => { byId("notice").textContent = text; };
@@ -193,19 +194,41 @@ function render(state) {
 }
 
 function updateOffice() {
-  if (!view.state || !view.office) return;
-  const { employees, tasks, quotas } = view.state;
-  const workers = employees.map((employee) => {
+  if (!view.office) return;
+  const { employees, tasks, quotas } = view.state || {employees: [], tasks: [], quotas: []};
+  const scheduled = employees.map((employee) => {
     const quota = quotas.find(({ group_id }) => group_id === employee.group_id);
     const [status, label] = employeeStatus(employee, tasks, quota);
     const active = tasks.find((task) => task.assignee === employee.id && task.state === "running");
     return { ...employee, status, label, capability: active?.capability };
   });
+  const workers = codingWorkers(view.codingJobs, scheduled);
+  const team = byId('workforce');
+  team.replaceChildren();
+  for (const worker of workers) {
+    const row = element('tr');
+    const quota = quotas.find(item => item.group_id === worker.group_id);
+    for (const value of [worker.name, worker.role || 'Coding adapter', worker.label, quota?.remaining ?? (worker.id.startsWith('studio-') ? 'Provider managed' : 'Unknown')]) row.append(element('td', value));
+    team.append(row);
+  }
+  const cards = byId('office-workers');
+  cards.replaceChildren();
+  for (const worker of workers) {
+    const item = element('li', undefined, 'worker');
+    item.dataset.state = worker.status;
+    const image = element('img');
+    image.src = '/office-art/' + worker.provider.toLowerCase();
+    image.alt = '';
+    const info = element('div', worker.name);
+    info.append(element('small', worker.label));
+    item.append(image, info);
+    cards.append(item);
+  }
   const options = workers.map(({ id, name }) => [id, name]);
   if (view.office.full) options.unshift(["", "Whole office"]);
   selectOptions("office-employee", options);
   const selected = workers.find(({ id }) => id === byId("office-employee").value);
-  const count = view.office.update(workers, selected, byId("show-paths").checked, view.state.project);
+  const count = view.office.update(workers, selected, byId("show-paths").checked, {id: "shared-office", paused: false});
   byId("paths-control").hidden = !view.office.full;
   byId("path-key").hidden = !view.office.full || !byId("show-paths").checked;
   byId("office-status").textContent = selected
@@ -312,6 +335,7 @@ async function openProject(project) {
     byId("project-title").textContent = "Dashboard";
     byId("project-goal").textContent = "Create a project to recruit employees and queue work.";
     connection("Connected");
+    openOffice(generation);
     return;
   }
   const state = await refresh(generation);
@@ -334,6 +358,10 @@ async function connectSession(token) {
   view.token = token;
   await loadProjects();
   session.set(token);
+  byId("shared-office").hidden = false;
+  byId("project-work").hidden = false;
+  window.dispatchEvent(new Event("forgehq:session"));
+  refreshCodingJobs();
   byId("session-form").hidden = true;
   byId("workspace-nav").hidden = false;
 }
@@ -426,3 +454,50 @@ byId("stop").addEventListener("click", () => change("/emergency-stop", "POST"));
 const launchToken = new URLSearchParams(location.hash.slice(1)).get("session");
 if (launchToken !== null) history.replaceState(history.state, "", location.pathname + location.search);
 if (launchToken || view.token) perform(() => connectSession(launchToken || view.token));
+
+
+async function refreshCodingJobs() {
+  if (!view.token || view.pollingJobs) return;
+  view.pollingJobs = true;
+  try {
+    const {result} = await request('/coding/jobs');
+    const signature = JSON.stringify(result);
+    if (signature === view.codingSignature) return;
+    view.codingSignature = signature;
+    view.codingJobs = result;
+    const active = result.filter(job => ['queued', 'reading', 'generating', 'validating', 'reviewing'].includes(job.status));
+    const running = active.filter(job => job.status !== 'reviewing').length;
+    byId('agent-state').textContent = running ? running + ' coding job running' : active.length ? 'Waiting for your review' : 'Team ready';
+    byId('job-stage').textContent = active.length ? 'Coding activity across your project folders' : 'Your next task starts here. Choose a project below.';
+    const list = byId('coding-activity');
+    list.replaceChildren();
+    for (const job of active) {
+      const item = element('li', undefined, 'job-card');
+      const provider = job.model?.startsWith('codex') ? 'Codex' : job.model?.startsWith('antigravity') ? 'Antigravity' : 'Qwen';
+      item.append(element('strong', provider + ' · ' + job.status), element('p', job.title || 'Coding task'), element('small', job.folder || 'Local project'));
+      const review = element('a', job.status === 'reviewing' ? 'Review changes ↗' : 'View task ↗');
+      review.href = '#project-work';
+      review.addEventListener('click', () => window.dispatchEvent(new CustomEvent('forgehq:open-job', {detail: job})));
+      item.append(review);
+      list.append(item);
+    }
+    updateOffice();
+  } catch {
+    byId('job-stage').textContent = 'Coding status unavailable. Reconnecting…';
+    view.codingSignature = null;
+    view.codingJobs = [];
+    updateOffice();
+  } finally { view.pollingJobs = false; }
+}
+window.addEventListener('forgehq:jobs-changed', refreshCodingJobs);
+setInterval(refreshCodingJobs, 1500);
+
+function updateNavigation() {
+  const current = location.hash || '#office-home';
+  document.querySelectorAll('.hq-nav a').forEach(link => {
+    if (link.getAttribute('href') === current) link.setAttribute('aria-current', 'location');
+    else link.removeAttribute('aria-current');
+  });
+}
+window.addEventListener('hashchange', updateNavigation);
+updateNavigation();

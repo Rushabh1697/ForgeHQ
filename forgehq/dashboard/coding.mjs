@@ -129,12 +129,16 @@ function stopProgress() {
   el('progress-fill').style.width = '0%';
 }
 
+let actionBusy = false;
 async function busy(action) {
-  document.querySelectorAll('button').forEach(b => b.disabled = true);
+  if (actionBusy) return;
+  actionBusy = true;
+  el('project-work').querySelectorAll('button').forEach(b => b.disabled = true);
   try { await action(); } catch (error) { setStatus(error.message, 'error'); }
   finally {
+    actionBusy = false;
     stopProgress();
-    document.querySelectorAll('button').forEach(b => b.disabled = false);
+    el('project-work').querySelectorAll('button').forEach(b => b.disabled = false);
   }
 }
 
@@ -270,7 +274,7 @@ el('coding-form').onsubmit = event => {
     setStatus('Generating proposal with ' + label + '. Your project files are unchanged.', 'info');
     startProgress('Waiting for ' + label + ' response…', adapterTimeout(chosenAdapter));
     const job = await call('/coding/jobs', data);
-    el('studio-office').scrollIntoView({block: 'center'});
+    el('office-home').scrollIntoView({block: 'start'});
     try { sessionStorage.setItem('forgehq-studio-job', job.id); } catch {}
     proposal = await followJob(job.id);
     showSummary(proposal.summary || '');
@@ -306,21 +310,14 @@ if (el('session').value) {
 }
 
 
-let office;
-let agentStatus = 'idle';
-let agentModel = el('adapter').value;
-function drawAgent(status, model = el('adapter').value) {
-  agentStatus = status;
-  agentModel = model;
-  const provider = model.startsWith('codex') ? 'Codex' : model.startsWith('antigravity') ? 'Antigravity' : 'Qwen';
-  el('agent-state').textContent = provider + ' · ' + status;
-  if (office) office.update([{id: 'studio-' + provider, provider, status, capability: 'code'}], null, false, {id: 'studio', paused: false});
+function drawAgent() {
+  window.dispatchEvent(new Event('forgehq:jobs-changed'));
 }
-import('./office-3d.mjs').then(async ({createOffice}) => {
-  office = await createOffice(el('studio-office'));
-  drawAgent(agentStatus, agentModel);
-  office.setVisible(true);
-}).catch(() => { el('studio-office').textContent = '3D office unavailable. Live job status remains available below.'; });
+window.addEventListener('forgehq:session', () => {
+  try { el('session').value = sessionStorage.getItem('forgehq-session') || ''; } catch {}
+  loadWorkspaces().catch(error => setStatus(error.message, 'error'));
+  loadImages(false).catch(() => {});
+});
 
 let previewSequence = 0;
 async function previewFiles() {
@@ -349,7 +346,7 @@ async function followJob(id) {
       progressStarted = job.started * 1000;
       const terminal = ['ready', 'failed', 'interrupted'].includes(job.status);
       const elapsed = formatClock((Date.now() / 1000) - job.started);
-      el('job-stage').textContent = (labels[job.status] || job.status) + ' · elapsed ' + elapsed + '. Changes require approval.';
+      setStatus((labels[job.status] || job.status) + ' · elapsed ' + elapsed + '. Changes require approval.');
       el('progress-label').textContent = labels[job.status] || job.status;
       drawAgent(terminal ? (job.result?.id ? 'reviewing' : 'idle') : 'working', job.model);
       if (terminal) {
@@ -361,7 +358,7 @@ async function followJob(id) {
     }
   } catch (error) {
     drawAgent('checkpointed');
-    el('job-stage').textContent = 'Status unavailable or job stopped: ' + error.message + '. Reload to reconnect; saved proposals remain available.';
+    setStatus('Status unavailable or job stopped: ' + error.message + '. Reload to reconnect; saved proposals remain available.', 'error');
     throw error;
   }
 }
@@ -375,4 +372,21 @@ if (rememberedJob && el('session').value) busy(async () => {
   el('review').hidden = !proposal.id;
   setProposalActionsVisible(Boolean(proposal.id));
   setStatus('Job finished. Review any proposed changes before approval.', 'ok');
+});
+
+window.addEventListener('forgehq:open-job', event => {
+  const job = event.detail;
+  if (job.folder) {
+    el('coding-form').elements.folder.value = job.folder;
+    previewFiles();
+  }
+  if (job.review) busy(async () => {
+    proposal = await getJson('/coding/proposals/' + job.review);
+    el('diff').textContent = proposal.diff;
+    el('review').hidden = false;
+    setProposalActionsVisible(proposal.status === 'pending' && !proposal.interrupted && !proposal.office_task);
+    el('test-results').textContent = (proposal.tests || []).map(formatTestRun).join('\n\n');
+    showSummary('');
+    setStatus('Review all changes before approving.', 'ok');
+  });
 });

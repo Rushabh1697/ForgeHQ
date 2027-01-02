@@ -26,6 +26,7 @@ class StudioJobTests(unittest.TestCase):
             with TestClient(create_app(root / 'db.sqlite3', 'x' * 32), base_url='http://127.0.0.1') as client, patch('forgehq.coding.OllamaAdapter.generate', side_effect=generate):
                 self.assertEqual(client.post('/coding/files', json={'folder': tmp}).status_code, 401)
                 self.assertEqual(client.post('/coding/jobs', json={}).status_code, 401)
+                self.assertEqual(client.get('/coding/jobs').status_code, 401)
                 preview = client.post('/coding/files', headers=auth, json={'folder': tmp}).json()
                 self.assertIn('hello.py', preview['files'])
                 self.assertNotIn('.env', preview['files'])
@@ -49,9 +50,15 @@ class StudioJobTests(unittest.TestCase):
                 self.assertEqual(job['status'], 'ready', job)
                 self.assertEqual(source.read_text(), 'original')
                 self.assertIn('proposed', job['result']['diff'])
+                shared = client.get('/coding/jobs', headers=auth).json()[0]
+                self.assertEqual(shared['status'], 'reviewing')
+                self.assertEqual(shared['folder'], tmp)
+                self.assertNotIn('diff', shared)
+                self.assertNotIn('result', shared)
                 result = client.post('/coding/proposals/' + job['result']['id'], headers=auth, json={'approve': True})
                 self.assertEqual(result.status_code, 200)
                 self.assertEqual(source.read_text(), 'proposed')
+                self.assertEqual(client.get('/coding/jobs', headers=auth).json()[0]['status'], 'finished')
             service = CodingService(root / 'db.sqlite3')
             self.assertEqual(StudioJobs(service).get(ident)['status'], 'ready')
 
@@ -81,3 +88,26 @@ class StudioJobTests(unittest.TestCase):
                 result = scan_project(tmp, max_tree_entries=2, preview_only=True)
             self.assertEqual(result['tree'], ['a.py', 'b.py'])
             self.assertTrue(result['truncated'])
+
+    def test_single_office_page_and_legacy_redirect(self):
+        from html.parser import HTMLParser
+        class Ids(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.ids = []
+            def handle_starttag(self, tag, attrs):
+                for name, value in attrs:
+                    if name == 'id':
+                        self.ids.append(value)
+        with tempfile.TemporaryDirectory() as tmp:
+            with TestClient(create_app(Path(tmp) / 'db.sqlite3', 'x' * 32), base_url='http://127.0.0.1') as client:
+                redirect = client.get('/coding', follow_redirects=False)
+                self.assertEqual(redirect.status_code, 307)
+                self.assertEqual(redirect.headers['location'], '/#project-work')
+                page = client.get('/').text
+                parser = Ids()
+                parser.feed(page)
+                self.assertEqual(len(parser.ids), len(set(parser.ids)))
+                self.assertIn('office-canvas', parser.ids)
+                self.assertIn('coding-form', parser.ids)
+                self.assertNotIn('studio-office', parser.ids)

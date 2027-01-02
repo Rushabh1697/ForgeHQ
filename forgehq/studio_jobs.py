@@ -26,6 +26,21 @@ class StudioJobs:
             raise KeyError(ident)
         return json.loads(row[0])
 
+    def activity(self):
+        """Shared office activity without file contents or proposal diffs."""
+        with closing(sqlite3.connect(self.coding.database)) as db:
+            rows = db.execute('SELECT data FROM studio_jobs ORDER BY rowid DESC LIMIT 50').fetchall()
+            items = []
+            for (raw,) in rows:
+                job = json.loads(raw)
+                review = job.get('result', {}).get('id')
+                status = job['status']
+                if status == 'ready':
+                    row = db.execute('SELECT status FROM coding_reviews WHERE id=?', (review,)).fetchone() if review else None
+                    status = 'reviewing' if row and row[0] == 'pending' else 'finished'
+                items.append({key: job.get(key) for key in ('id', 'model', 'folder', 'title', 'started')} | {'status': status, 'review': review})
+            return items
+
     def update(self, ident, **changes):
         data = self.get(ident)
         data.update(changes, updated=time.time())
@@ -36,7 +51,7 @@ class StudioJobs:
         if not self.lock.acquire(blocking=False):
             raise ValueError('A studio job is already running. Wait for it to finish.')
         ident = uuid.uuid4().hex
-        data = dict(id=ident, status='queued', started=time.time(), model=body.model)
+        data = dict(id=ident, status='queued', started=time.time(), model=body.model, folder=body.folder, title=body.instruction[:200])
         try:
             with closing(sqlite3.connect(self.coding.database)) as db, db:
                 db.execute('INSERT INTO studio_jobs VALUES (?,?)', (ident, json.dumps(data)))
