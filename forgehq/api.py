@@ -407,6 +407,35 @@ def create_app(database: str | Path, token: str) -> FastAPI:
     def coding_page():
         return FileResponse(dashboard / 'coding.html')
 
+    from .studio_jobs import StudioJobs
+    studio_jobs = StudioJobs(coding)
+
+    class FolderInput(Input):
+        folder: Detail
+
+    @router.post('/coding/files')
+    def coding_files(body: FolderInput):
+        from .coding import scan_project
+        try:
+            scan = scan_project(body.folder, preview_only=True)
+            return {'files': scan['tree'], 'truncated': scan['truncated']}
+        except (ValueError, OSError) as error:
+            raise HTTPException(400, str(error)) from error
+
+    @router.post('/coding/jobs', status_code=202)
+    def start_studio_job(body: CodingInput):
+        try:
+            return studio_jobs.start(body)
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from error
+
+    @router.get('/coding/jobs/{job_id}')
+    def studio_job(job_id: str):
+        try:
+            return studio_jobs.get(job_id)
+        except KeyError as error:
+            raise HTTPException(404, 'Job not found') from error
+
     @router.post('/coding/proposals')
     def coding_proposal(body: CodingInput):
         try:

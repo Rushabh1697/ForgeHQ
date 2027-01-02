@@ -94,3 +94,12 @@ th{color:var(--muted);font-size:12px}
 .coding-shell :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 @media(max-width:1150px){.studio-grid{grid-template-columns:1fr}.coding-shell{grid-template-columns:220px minmax(0,1fr)}}
 @media(max-width:700px){.coding-shell{display:block}.coding-rail{border-right:0;border-bottom:1px solid var(--line)}.coding-rail .brand{margin-bottom:14px}.nav-office{margin-bottom:16px}.studio-panel{padding:18px}.coding-main h1{font-size:30px}}
+
+/* Studio job visibility */
+.studio-live { margin-bottom: 24px; }
+#studio-office { height: 320px; width: 100%; overflow: hidden; border-radius: 12px; }
+#studio-office canvas { display: block; max-width: 100%; }
+.project-files { max-height: 180px; overflow: auto; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.coding-shell .progress-fill { animation: studio-pulse 1.2s ease-in-out infinite alternate; }
+@keyframes studio-pulse { from { opacity: .35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .coding-shell .progress-fill { animation: none; } }

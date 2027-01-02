@@ -22,6 +22,8 @@ async function loadWorkspaces() {
       el('adapter').value = item.adapter;
       el('model').value = item.model;
       updateModelPlaceholder();
+      previewFiles();
+      drawAgent("idle");
       list.querySelectorAll('button').forEach(node => node.setAttribute('aria-pressed', String(node === button)));
       setStatus('Workspace selected. Describe the change you want to make.');
     };
@@ -81,10 +83,11 @@ function updateModelPlaceholder() {
   el('model').placeholder = adapter === 'ollama' ? 'qwen3.5:4b' : 'Optional — leave blank for CLI default';
 }
 
-el('adapter').onchange = updateModelPlaceholder;
+el('adapter').onchange = () => { updateModelPlaceholder(); drawAgent('idle'); };
 updateModelPlaceholder();
 
 let progressTimer = null;
+let progressStarted = 0;
 
 function formatClock(seconds) {
   const whole = Math.max(0, Math.floor(seconds));
@@ -102,19 +105,16 @@ function startProgress(label, timeoutSeconds) {
   const fill = el('progress-fill');
   const text = el('progress-label');
   const clock = el('progress-time');
-  const started = Date.now();
+  progressStarted = Date.now();
   bar.setAttribute('aria-valuemax', String(timeoutSeconds));
   text.textContent = label;
   wrap.hidden = false;
   const tick = () => {
-    const elapsed = (Date.now() - started) / 1000;
-    const remaining = Math.max(0, timeoutSeconds - elapsed);
-    const pct = Math.min(98, (elapsed / timeoutSeconds) * 100);
+    const elapsed = (Date.now() - progressStarted) / 1000;
+    const pct = 35; // Indeterminate activity, never a fabricated completion percentage.
     fill.style.width = pct.toFixed(1) + '%';
-    bar.setAttribute('aria-valuenow', String(Math.min(timeoutSeconds, Math.floor(elapsed))));
-    clock.textContent = remaining > 0
-      ? 'Elapsed ' + formatClock(elapsed) + ' · Timeout in ' + formatClock(remaining)
-      : 'Elapsed ' + formatClock(elapsed) + ' · Finishing…';
+    bar.removeAttribute('aria-valuenow');
+    clock.textContent = 'Elapsed ' + formatClock(elapsed);
   };
   tick();
   progressTimer = setInterval(tick, 250);
@@ -269,7 +269,10 @@ el('coding-form').onsubmit = event => {
     data.name = (data.name || '').trim();
     setStatus('Generating proposal with ' + label + '. Your project files are unchanged.', 'info');
     startProgress('Waiting for ' + label + ' response…', adapterTimeout(chosenAdapter));
-    proposal = await call('/coding/proposals', data);
+    const job = await call('/coding/jobs', data);
+    el('studio-office').scrollIntoView({block: 'center'});
+    try { sessionStorage.setItem('forgehq-studio-job', job.id); } catch {}
+    proposal = await followJob(job.id);
     showSummary(proposal.summary || '');
     if (proposal.status === 'no_changes' || !proposal.id) {
       el('diff').textContent = 'No file changes proposed.';
@@ -291,6 +294,7 @@ for (const decision of ['approve', 'reject']) {
     if (!proposal || !proposal.id) throw new Error('Generate or open a proposal first');
     const result = await call('/coding/proposals/' + proposal.id, {approve: decision === 'approve'});
     el('status').textContent = result.status;
+    drawAgent('idle');
     setProposalActionsVisible(false);
     loadProposals(false).catch(() => {});
   });
@@ -300,3 +304,75 @@ if (el('session').value) {
   loadImages(false).catch(() => {});
   loadWorkspaces().catch(() => {});
 }
+
+
+let office;
+let agentStatus = 'idle';
+let agentModel = el('adapter').value;
+function drawAgent(status, model = el('adapter').value) {
+  agentStatus = status;
+  agentModel = model;
+  const provider = model.startsWith('codex') ? 'Codex' : model.startsWith('antigravity') ? 'Antigravity' : 'Qwen';
+  el('agent-state').textContent = provider + ' · ' + status;
+  if (office) office.update([{id: 'studio-' + provider, provider, status, capability: 'code'}], null, false, {id: 'studio', paused: false});
+}
+import('./office-3d.mjs').then(async ({createOffice}) => {
+  office = await createOffice(el('studio-office'));
+  drawAgent(agentStatus, agentModel);
+  office.setVisible(true);
+}).catch(() => { el('studio-office').textContent = '3D office unavailable. Live job status remains available below.'; });
+
+let previewSequence = 0;
+async function previewFiles() {
+  const sequence = ++previewSequence;
+  const folder = el('coding-form').elements.folder.value.trim();
+  el('project-files').textContent = '';
+  if (!folder) return;
+  el('file-status').textContent = 'Reading local file list…';
+  try {
+    const result = await call('/coding/files', {folder});
+    if (sequence !== previewSequence) return;
+    el('project-files').textContent = result.files.join('\n');
+    el('file-status').textContent = result.files.length + ' files listed' + (result.truncated ? ' (preview limited to 300)' : '') + '. Hidden, linked and excluded files are omitted. AI context is selected separately when you start.';
+  } catch (error) {
+    if (sequence === previewSequence) el('file-status').textContent = error.message;
+  }
+}
+el('refresh-files').onclick = previewFiles;
+el('coding-form').elements.folder.addEventListener('change', previewFiles);
+
+async function followJob(id) {
+  const labels = {queued: 'Queued', reading: 'Reading project files', generating: 'Adapter is generating proposed changes', validating: 'Validating proposed changes', ready: 'Ready for review', failed: 'Job failed', interrupted: 'Job interrupted'};
+  try {
+    while (true) {
+      const job = await getJson('/coding/jobs/' + id);
+      progressStarted = job.started * 1000;
+      const terminal = ['ready', 'failed', 'interrupted'].includes(job.status);
+      const elapsed = formatClock((Date.now() / 1000) - job.started);
+      el('job-stage').textContent = (labels[job.status] || job.status) + ' · elapsed ' + elapsed + '. Changes require approval.';
+      el('progress-label').textContent = labels[job.status] || job.status;
+      drawAgent(terminal ? (job.result?.id ? 'reviewing' : 'idle') : 'working', job.model);
+      if (terminal) {
+        try { sessionStorage.removeItem('forgehq-studio-job'); } catch {}
+        if (job.status !== 'ready') throw new Error(job.error || labels[job.status]);
+        return job.result;
+      }
+      await new Promise(resolve => setTimeout(resolve, 750));
+    }
+  } catch (error) {
+    drawAgent('checkpointed');
+    el('job-stage').textContent = 'Status unavailable or job stopped: ' + error.message + '. Reload to reconnect; saved proposals remain available.';
+    throw error;
+  }
+}
+let rememberedJob;
+try { rememberedJob = sessionStorage.getItem('forgehq-studio-job'); } catch {}
+if (rememberedJob && el('session').value) busy(async () => {
+  startProgress('Reconnecting to job…', 240);
+  proposal = await followJob(rememberedJob);
+  showSummary(proposal.summary || '');
+  el('diff').textContent = proposal.diff || 'No file changes proposed.';
+  el('review').hidden = !proposal.id;
+  setProposalActionsVisible(Boolean(proposal.id));
+  setStatus('Job finished. Review any proposed changes before approval.', 'ok');
+});

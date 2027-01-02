@@ -174,6 +174,7 @@ def scan_project(
     max_file_bytes: int = 60_000,
     max_total_bytes: int = 300_000,
     max_tree_entries: int = 300,
+    preview_only: bool = False,
 ) -> dict:
     raw_root = Path(folder)
     if not raw_root.is_absolute() or not raw_root.is_dir():
@@ -207,6 +208,11 @@ def scan_project(
             if stat.st_nlink != 1:
                 continue
             rel = path.relative_to(root).as_posix()
+            if preview_only:
+                if len(tree) >= max_tree_entries:
+                    return {"tree": tree, "truncated": True}
+                tree.append(rel)
+                continue
             if len(tree) < max_tree_entries:
                 tree.append(rel)
             else:
@@ -218,6 +224,8 @@ def scan_project(
                 candidates.append((1 if is_wrapper else 0, depth, stat.st_size, rel, path))
             else:
                 omitted += 1
+    if preview_only:
+        return {"tree": tree, "truncated": False}
     candidates.sort()
     files: dict[str, str] = {}
     originals: dict[str, bytes] = {}
@@ -502,15 +510,17 @@ class CodingService:
             return CodexAdapter()
         return self.adapter
 
-    def _propose_project(self, folder: str, instruction: str, model: str):
+    def _propose_project(self, folder: str, instruction: str, model: str, progress):
         scan = scan_project(folder)
         adapter = self._select_adapter(model)
+        progress("generating")
         result = adapter.generate(
             model,
             instruction,
             PROJECT_MODE_NAME,
             {'tree': scan['tree'], 'files': scan['files'], 'omitted_count': scan['omitted']},
         )
+        progress("validating")
         if not isinstance(result, dict) or not isinstance(result.get('changes'), list):
             raise ValueError('Adapter must return a JSON object with a changes array')
         summary = result.get('summary') if isinstance(result.get('summary'), str) else ''
@@ -571,9 +581,10 @@ class CodingService:
             db.executemany('INSERT INTO coding_files VALUES (?,?,?,?)', [(ident, rel, before, after) for rel, before, after in records])
         return dict(id=ident, diff=self.diff(ident), summary=summary, status='pending', simulation=False)
 
-    def propose(self, folder, name, instruction, model):
+    def propose(self, folder, name, instruction, model, progress=lambda stage: None):
+        progress("reading")
         if name is None or (isinstance(name, str) and not name.strip()) or (isinstance(name, list) and not name):
-            return self._propose_project(folder, instruction, model)
+            return self._propose_project(folder, instruction, model, progress)
         entries = selections(folder, name)
         names = [item for item, _, _ in entries]
         operations = {item: operation for item, operation, _ in entries}
@@ -582,10 +593,12 @@ class CodingService:
             raise ValueError('Selected files exceed 200 KB total')
         texts = {item: content.decode('utf-8') if content is not None else None for item, content in originals.items()}
         adapter = self._select_adapter(model)
+        progress('generating')
         if len(names) == 1 and operations[names[0]] == 'edit':
             output = {names[0]: adapter.generate(model, instruction, names[0], texts[names[0]])}
         else:
             output = adapter.generate(model, instruction + '\nRequired operations: ' + json.dumps(operations), 'selected project files', texts)
+        progress('validating')
         if not isinstance(output, dict) or set(output) != set(names):
             raise ValueError('Model must return exactly the selected files')
         if any((value is not None if operations[item] == 'delete' else not isinstance(value, str) or '\x00' in value) for item, value in output.items()) or sum(len(v.encode()) for v in output.values() if v is not None) > 200_000:
