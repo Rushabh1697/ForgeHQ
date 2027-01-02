@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>ForgeHQ local coding</title><link rel="stylesheet" href="/dashboard/style.css?v=fh024-progress"></head>
-<body class="single-column"><main style="max-width:1000px;margin:auto;padding:32px">
-<a href="/">Back to office</a><h1>Work on a local project</h1>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ForgeHQ local coding</title><link rel="stylesheet" href="/dashboard/style.css?v=fh025-workspaces"></head>
+<body class="coding-shell"><aside class="coding-rail"><a class="brand" href="/">Forge<span>HQ</span><small>PROJECT WORKSPACE</small></a><a class="nav-office" href="/">Return to 3D office</a><div class="rail-heading"><h2>Your workspaces</h2><button id="refresh-workspaces" type="button" class="secondary">Refresh</button></div><div id="workspace-list"><p class="muted">Connect your session to load projects.</p></div><p class="rail-note">Save your project folder and preferred adapter. Saving a workspace does not send files or run an agent.</p></aside><main class="coding-main"><header class="page-header"><div><p class="eyebrow">BUILD / REVIEW / APPROVE</p><h1>Project studio</h1></div><span class="review-badge">You approve every change</span></header><div class="studio-grid"><section class="studio-panel"><div class="panel-head"><h2>Request work</h2><span class="muted">01</span></div>
+
 <p>Point ForgeHQ at a project folder and describe the change you want. The selected adapter scans safe project files and returns a reviewable multi-file proposal (edits, creates, and deletes). Nothing is written until you approve.</p>
-<form id="coding-form">
-<label>Local session token <input id="session" type="password" autocomplete="off"></label>
+<form id="coding-form"><label>Workspace name <input id="workspace-name" placeholder="My application"></label>
+<details><summary>Local connection</summary><label>Session token <input id="session" type="password" autocomplete="off"></label></details>
 <label>Project folder <input name="folder" required placeholder="C:\projects\my-app"></label>
 <label>Coding adapter <select id="adapter" name="adapter"><option value="ollama">Local Ollama</option><option value="codex">Codex CLI</option><option value="antigravity">Antigravity CLI</option></select></label>
 <p class="muted">Local Ollama stays on your machine. Codex CLI and Antigravity CLI send project text and instructions through your signed-in account. Changes always require approval.</p>
@@ -14,7 +14,7 @@
 <summary>Optional: limit to specific files</summary>
 <label>Relative file paths, one per line. Prefix + for create or - for delete <textarea name="name" placeholder="src/main.py&#10;+ src/new.py&#10;- src/old.py"></textarea></label>
 </details>
-<button>Generate proposed change</button></form>
+<div class="composer-actions"><button>Generate proposed change</button><button id="save-workspace" type="button" class="secondary">Save workspace</button></div></form>
 <p id="status" role="status"></p>
 <div id="progress-wrap" class="progress-wrap" hidden>
   <div id="progress-bar" class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="240" aria-valuenow="0" aria-label="Request progress">
@@ -25,14 +25,14 @@
     <span id="progress-time">0:00</span>
   </div>
 </div>
-<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
+</section><section class="studio-panel"><div class="panel-head"><h2>Review changes</h2><span class="muted">02</span></div><p class="muted">Reopen a proposal or generate a new one. Review the diff and test results before applying.</p><div class="review-toolbar">
 <button id="load-proposals" type="button" class="secondary">Load saved proposals</button>
 <button id="load-recovery" type="button" class="secondary">Find interrupted changes</button>
 </div>
 <div id="saved-proposals"></div>
 <div id="recoveries"></div>
 <p id="summary" class="muted" hidden></p>
-<pre id="diff" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+<pre id="diff" class="code-review">Your proposed changes will appear here.</pre>
 <div id="review" hidden>
 <label>Test command as JSON arguments <input id="test-command" value='["python","-m","unittest","discover"]'></label>
 <label>Local Docker test image (optional, must provide <code>python</code>) <input id="test-image" list="test-image-options" placeholder="python:3.12-slim"></label>
@@ -42,4 +42,4 @@
 <button id="run-tests" type="button">Run or re-run isolated tests</button>
 <pre id="test-results" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
 <button id="approve">Approve and apply changes</button> <button id="reject" class="danger">Reject</button></div>
-</main><script type="module" src="/dashboard/coding.mjs?v=fh024-progress"></script></body></html>
+</section></div></main><script type="module" src="/dashboard/coding.mjs?v=fh025-workspaces"></script></body></html>

@@ -1,6 +1,41 @@
 const el = id => document.getElementById(id);
 try { el('session').value = sessionStorage.getItem('forgehq-session') || ''; } catch {}
 let proposal;
+let activeFolder = '';
+async function loadWorkspaces() {
+  const items = await getJson('/coding/workspaces');
+  const list = el('workspace-list');
+  list.replaceChildren();
+  for (const item of items) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'workspace-card';
+    button.setAttribute('aria-pressed', String(item.folder === activeFolder));
+    button.append(document.createTextNode(item.name));
+    const detail = document.createElement('span');
+    detail.textContent = item.adapter + ' / ' + item.folder;
+    button.append(detail);
+    button.onclick = () => {
+      activeFolder = item.folder;
+      el('workspace-name').value = item.name;
+      el('coding-form').elements.folder.value = item.folder;
+      el('adapter').value = item.adapter;
+      el('model').value = item.model;
+      updateModelPlaceholder();
+      list.querySelectorAll('button').forEach(node => node.setAttribute('aria-pressed', String(node === button)));
+      setStatus('Workspace selected. Describe the change you want to make.');
+    };
+    list.append(button);
+  }
+  if (!items.length) list.textContent = 'No saved workspaces yet. Enter a project folder and save it to get started.';
+}
+el('refresh-workspaces').onclick = () => busy(loadWorkspaces);
+el('save-workspace').onclick = () => busy(async () => {
+  const saved = await call('/coding/workspaces', {name: el('workspace-name').value.trim(), folder: el('coding-form').elements.folder.value.trim(), adapter: el('adapter').value, model: el('model').value.trim() || null});
+  activeFolder = saved.folder;
+  await loadWorkspaces();
+  setStatus('Workspace saved. Your project files are unchanged.', 'ok');
+});
 
 function formatTestRun(result) {
   const label = result.run_id ? 'Run ' + result.run_id + ' · ' : '';
@@ -263,4 +298,5 @@ for (const decision of ['approve', 'reject']) {
 
 if (el('session').value) {
   loadImages(false).catch(() => {});
+  loadWorkspaces().catch(() => {});
 }

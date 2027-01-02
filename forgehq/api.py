@@ -378,6 +378,31 @@ def create_app(database: str | Path, token: str) -> FastAPI:
     class CodingDecision(BaseModel):
         approve: bool
 
+    class WorkspaceInput(Input):
+        name: Text
+        folder: Detail
+        adapter: Literal['ollama', 'codex', 'antigravity'] = 'ollama'
+        model: Text | None = None
+
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute('CREATE TABLE IF NOT EXISTS coding_workspaces (folder TEXT PRIMARY KEY, name TEXT, adapter TEXT, model TEXT)')
+
+    @router.get('/coding/workspaces')
+    def list_workspaces():
+        with closing(sqlite3.connect(database)) as db:
+            db.row_factory = sqlite3.Row
+            return [dict(row) for row in db.execute('SELECT * FROM coding_workspaces ORDER BY name COLLATE NOCASE')]
+
+    @router.post('/coding/workspaces')
+    def save_workspace(body: WorkspaceInput):
+        folder = Path(body.folder)
+        if not folder.is_absolute() or not folder.is_dir():
+            raise HTTPException(400, 'Choose an existing absolute project folder')
+        folder = str(folder.resolve())
+        with closing(sqlite3.connect(database)) as db, db:
+            db.execute('INSERT INTO coding_workspaces VALUES(?,?,?,?) ON CONFLICT(folder) DO UPDATE SET name=excluded.name,adapter=excluded.adapter,model=excluded.model', (folder, body.name, body.adapter, body.model or ''))
+        return {'folder': folder, 'name': body.name, 'adapter': body.adapter, 'model': body.model or ''}
+
     @app.get('/coding')
     def coding_page():
         return FileResponse(dashboard / 'coding.html')

@@ -169,3 +169,11 @@ Record date, task ID, changes/files, decisions, tests and results, outstanding r
 - Hardened `antigravity_adapter.py` to capture `stderr`, report explicit timeout errors, and skip non-JSON stdout lines; added server-side logging on coding 400 responses in `api.py`.
 - Updated `coding.html` and `coding.mjs` to place `#status` directly below the submit button with color-coded info/error/ok styling and dynamic **Model** placeholder text (`qwen3.5:4b` for Ollama, `Optional — leave blank for CLI default` for CLI adapters).
 - Verified 86 Python tests (85 in sandbox + `test_hard_link_rejected` outside sandbox), 4 Node tests, `node --check`, and `phone-talkie` scan (`57/57` files, `0` omitted).
+
+## Saved workspaces and project studio UI (FH-025)
+
+- Resumed from 9ec0bcd, preserving the newer saved-proposal, whole-folder generation, nested creation, test-image and progress work. Added authenticated named workspace presets storing canonical folder, adapter and model in SQLite. Re-saving a folder updates its preset.
+- Redesigned the coding page with workspace navigation, separate request and review panels, clearer empty states and responsive layouts. The existing 3D office remains the main office view.
+- Verified in Opera that a ForgeHQ preset with Codex saves, survives reload and restores form fields when selected. Left that preset and the running app available for the owner. No coding request or project file change was made by this UI check.
+- All 87 Python tests and four Node tests passed, including workspace authorization, persistence, updates and invalid folders. JavaScript syntax checks passed. Desktop visual inspection passed; smaller-screen CSS is included but has not yet received a dedicated visual pass.
+- Next UI work can cover office task cards and workforce controls, workspace removal, and filtering proposals by the selected workspace.
